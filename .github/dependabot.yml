@@ -12,6 +12,10 @@ updates:
     schedule: { interval: weekly }
     groups:
       docker: { patterns: ["*"] }
+    ignore:
+      # Stay on Java 21 (LTS, same as pom.xml and CI): only patch/digest updates, no jump to a new Java major.
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: pub
     directory: /vms_stark
     schedule: { interval: weekly }
