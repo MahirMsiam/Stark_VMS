@@ -20,9 +20,11 @@ import com.starkgroup.vms.repository.VehicleRepository;
 public class VehicleService {
 
 	private final VehicleRepository repository;
+	private final AuditLog audit;
 
-	public VehicleService(VehicleRepository repository) {
+	public VehicleService(VehicleRepository repository, AuditLog audit) {
 		this.repository = repository;
+		this.audit = audit;
 	}
 
 	@Transactional(readOnly = true)
@@ -40,8 +42,10 @@ public class VehicleService {
 		if (repository.existsByVehicleNumber(number)) {
 			throw new DuplicateVehicleNumberException(number);
 		}
-		return save(Vehicle.create(number, request.company().trim(), request.type(), request.brand().trim(),
-				request.model().trim(), request.status()));
+		VehicleResponse saved = save(Vehicle.create(number, request.company(), request.type(), request.brand(),
+				request.model(), request.status()));
+		audit.record("CREATE", "vehicle", saved.id());
+		return saved;
 	}
 
 	public VehicleResponse update(Long id, VehicleRequest request) {
@@ -50,13 +54,15 @@ public class VehicleService {
 		if (repository.existsByVehicleNumberAndIdNot(number, id)) {
 			throw new DuplicateVehicleNumberException(number);
 		}
-		vehicle.update(number, request.company().trim(), request.type(), request.brand().trim(),
-				request.model().trim(), request.status());
-		return save(vehicle);
+		vehicle.update(number, request.company(), request.type(), request.brand(), request.model(), request.status());
+		VehicleResponse saved = save(vehicle);
+		audit.record("UPDATE", "vehicle", id);
+		return saved;
 	}
 
 	public void delete(Long id) {
 		repository.delete(getVehicle(id));
+		audit.record("DELETE", "vehicle", id);
 	}
 
 	private Vehicle getVehicle(Long id) {

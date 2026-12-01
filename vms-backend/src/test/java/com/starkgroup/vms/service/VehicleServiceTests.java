@@ -26,7 +26,7 @@ import com.starkgroup.vms.repository.VehicleRepository;
 class VehicleServiceTests {
 
 	private final VehicleRepository repository = mock(VehicleRepository.class);
-	private final VehicleService service = new VehicleService(repository);
+	private final VehicleService service = new VehicleService(repository, new AuditLog());
 
 	private static VehicleRequest request(String number) {
 		return new VehicleRequest(number, "Stark Logistics", VehicleType.TRUCK, "Tata", "LPT 1613",

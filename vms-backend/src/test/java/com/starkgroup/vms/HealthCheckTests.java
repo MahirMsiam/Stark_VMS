@@ -19,12 +19,13 @@ class HealthCheckTests {
 	WebApplicationContext context;
 
 	@Test
-	void healthReportsDatabaseUpWithoutConnectionDetails() throws Exception {
-		MockMvcBuilders.webAppContextSetup(context).build()
-				.perform(get("/actuator/health"))
+	void healthReportsUpWithoutRevealingComponents() throws Exception {
+		var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+		mvc.perform(get("/actuator/health"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("UP"))
-				.andExpect(jsonPath("$.components.db.status").value("UP"))
-				.andExpect(jsonPath("$.components.db.details").doesNotExist());
+				.andExpect(jsonPath("$.components").doesNotExist());
+		mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
+		mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
 	}
 }

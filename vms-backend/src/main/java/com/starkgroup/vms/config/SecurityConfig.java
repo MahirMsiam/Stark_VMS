@@ -14,6 +14,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -25,8 +26,11 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.starkgroup.vms.service.TokenService;
@@ -37,6 +41,7 @@ import com.starkgroup.vms.service.TokenService;
  * - everything else (all vehicle operations) needs "Authorization: Bearer <token>".
  */
 @Configuration
+@EnableMethodSecurity // @PreAuthorize on the controllers: ADMIN may change vehicles, VIEWER may only read
 public class SecurityConfig {
 
 	@Bean
@@ -46,13 +51,28 @@ public class SecurityConfig {
 				.csrf(csrf -> csrf.disable())
 				.cors(withDefaults()) // uses CorsConfig
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				// This API only returns JSON, so nothing may be loaded or framed from its responses.
+				.headers(headers -> headers
+						.httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31536000))
+						.contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'none'; frame-ancestors 'none'"))
+						.referrerPolicy(ref -> ref.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
-						.requestMatchers("/actuator/health", "/error").permitAll()
+						.requestMatchers("/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness", "/error").permitAll()
 						.anyRequest().authenticated())
-				.oauth2ResourceServer(oauth -> oauth.jwt(withDefaults()).authenticationEntryPoint(entryPoint))
+				.oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())).authenticationEntryPoint(entryPoint))
 				.exceptionHandling(errors -> errors.authenticationEntryPoint(entryPoint));
 		return http.build();
+	}
+
+	/** Reads the user's roles from the token's "roles" claim (set at login), as ROLE_ADMIN etc. */
+	private static JwtAuthenticationConverter jwtAuthenticationConverter() {
+		JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
+		authorities.setAuthoritiesClaimName(TokenService.ROLES_CLAIM);
+		authorities.setAuthorityPrefix("ROLE_");
+		JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+		converter.setJwtGrantedAuthoritiesConverter(authorities);
+		return converter;
 	}
 
 	/** Signing key from configuration (JWT_SECRET). Fails startup if it is too short to be safe. */

@@ -30,7 +30,12 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
 import com.starkgroup.vms.dto.LoginRequest;
+import com.starkgroup.vms.entity.AppUser;
+import com.starkgroup.vms.entity.Role;
 import com.starkgroup.vms.repository.AppUserRepository;
 import com.starkgroup.vms.service.TokenService;
 
@@ -52,6 +57,9 @@ class AuthSecurityTests {
 
 	@Autowired
 	JwtEncoder jwtEncoder;
+
+	@Autowired
+	PasswordEncoder passwordEncoder;
 
 	MockMvc mvc;
 
@@ -157,5 +165,54 @@ class AuthSecurityTests {
 				.header("Access-Control-Request-Headers", "authorization"))
 				.andExpect(status().isOk())
 				.andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:8080"));
+	}
+
+	@Test
+	void repeatedFailedLoginsAreThrottled() throws Exception {
+		// Own client address, so other tests' failures don't count against this one.
+		for (int i = 0; i < 5; i++) {
+			mvc.perform(loginFrom("10.9.9.9", "admin@test.local", "wrong-password")).andExpect(status().isUnauthorized());
+		}
+		// Blocked now, even with the right password: guessing can't continue.
+		mvc.perform(loginFrom("10.9.9.9", "admin@test.local", PASSWORD))
+				.andExpect(status().isTooManyRequests())
+				.andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+		// Another address is not affected, so an attacker cannot lock the real admin out.
+		mvc.perform(loginFrom("10.8.8.8", "admin@test.local", PASSWORD)).andExpect(status().isOk());
+	}
+
+	private static MockHttpServletRequestBuilder loginFrom(String address, String email, String password) {
+		return post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password))
+				.with(request -> {
+					request.setRemoteAddr(address);
+					return request;
+				});
+	}
+
+	@Test
+	void viewerCanReadButNotChangeVehicles() throws Exception {
+		users.save(AppUser.create("viewer@test.local", passwordEncoder.encode(PASSWORD), Role.VIEWER));
+		String body = login("viewer@test.local", PASSWORD).andReturn().getResponse().getContentAsString();
+		String auth = "Bearer " + body.replaceAll(".*\"accessToken\":\"([^\"]+)\".*", "$1");
+
+		mvc.perform(get("/api/vehicles").header(HttpHeaders.AUTHORIZATION, auth)).andExpect(status().isOk());
+		mvc.perform(post("/api/vehicles").header(HttpHeaders.AUTHORIZATION, auth)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"vehicleNumber":"VIEW-0001","company":"Stark Motors","type":"CAR",
+						 "brand":"Toyota","model":"Premio","status":"AVAILABLE"}"""))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.detail").value("You do not have permission to do this"));
+	}
+
+	@Test
+	void responsesCarrySecurityHeaders() throws Exception {
+		mvc.perform(get("/api/vehicles").header(HttpHeaders.AUTHORIZATION, "Bearer " + token()).secure(true))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"))
+				.andExpect(header().exists("Strict-Transport-Security"))
+				.andExpect(header().string("X-Content-Type-Options", "nosniff"))
+				.andExpect(header().string("Referrer-Policy", "no-referrer"));
 	}
 }

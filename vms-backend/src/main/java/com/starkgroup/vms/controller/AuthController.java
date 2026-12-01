@@ -9,6 +9,7 @@ import com.starkgroup.vms.dto.LoginRequest;
 import com.starkgroup.vms.dto.LoginResponse;
 import com.starkgroup.vms.service.AuthService;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 /** POST /api/auth/login — the only public API endpoint. See API.md. */
@@ -23,7 +24,8 @@ public class AuthController {
 	}
 
 	@PostMapping("/login")
-	public LoginResponse login(@Valid @RequestBody LoginRequest request) {
-		return authService.login(request);
+	public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
+		// getRemoteAddr is the real client behind Render's proxy (server.forward-headers-strategy=native).
+		return authService.login(request, http.getRemoteAddr());
 	}
 }

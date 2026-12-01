@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,7 +20,7 @@ import com.starkgroup.vms.service.VehicleService;
 
 import jakarta.validation.Valid;
 
-/** Vehicle REST API. HTTP only: validation via @Valid, rules live in VehicleService. See API.md. */
+/** Vehicle REST API. Reading: any signed-in user; changing: ADMIN only. HTTP only: validation via @Valid, rules live in VehicleService. See API.md. */
 @RestController
 @RequestMapping("/api/vehicles")
 public class VehicleController {
@@ -41,17 +42,20 @@ public class VehicleController {
 	}
 
 	@PostMapping
+	@PreAuthorize("hasRole('ADMIN')")
 	public ResponseEntity<VehicleResponse> create(@Valid @RequestBody VehicleRequest request) {
 		VehicleResponse created = service.create(request);
 		return ResponseEntity.created(URI.create("/api/vehicles/" + created.id())).body(created);
 	}
 
 	@PutMapping("/{id}")
+	@PreAuthorize("hasRole('ADMIN')")
 	public VehicleResponse update(@PathVariable Long id, @Valid @RequestBody VehicleRequest request) {
 		return service.update(id, request);
 	}
 
 	@DeleteMapping("/{id}")
+	@PreAuthorize("hasRole('ADMIN')")
 	public ResponseEntity<Void> delete(@PathVariable Long id) {
 		service.delete(id);
 		return ResponseEntity.noContent().build();

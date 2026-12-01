@@ -6,7 +6,17 @@ All bodies are JSON (`Content-Type: application/json`). All vehicle endpoints re
 ## Authentication
 
 Every `/api/vehicles` call needs a token from the login endpoint:
-`Authorization: Bearer <accessToken>`. Only `POST /api/auth/login` and `GET /actuator/health` are public.
+`Authorization: Bearer <accessToken>`. Only `POST /api/auth/login` and `GET /actuator/health` (plus
+`/actuator/health/liveness` and `/readiness`) are public.
+
+### Roles
+| Role | May |
+|---|---|
+| `ADMIN` | read, create, update and delete vehicles |
+| `VIEWER` | read vehicles only (`POST`/`PUT`/`DELETE` → `403`) |
+
+The role is stored per user (`users.role`) and copied into the token at login, so a role change applies
+from the user's next sign-in. Every create/update/delete writes one `AUDIT` log line (user, action, id).
 
 ### `POST /api/auth/login`
 Request:
@@ -30,6 +40,7 @@ Request:
 |---|---|---|
 | `400` | Email/password missing or email malformed | `Validation failed` + `errors` |
 | `401` | Wrong email **or** wrong password (deliberately the same message) | `Invalid email or password` |
+| `429` | Too many failed attempts: 5 per email or 20 in total from one address within 15 minutes (configurable: `LOGIN_*`). `Retry-After` header = seconds to wait. Other addresses are not affected. | `Too many failed sign-in attempts. Please try again later.` |
 
 ### Protected endpoints without a valid token
 Missing, malformed, tampered or expired token → `401` with header `WWW-Authenticate: Bearer`:
@@ -73,10 +84,10 @@ Request bodies (create and update) contain every field except `id`.
 |---|---|---|---|
 | `GET` | `/api/vehicles` | `200` array of vehicles, oldest first | `401` |
 | `GET` | `/api/vehicles/{id}` | `200` vehicle | `404`, `400` (non-numeric id) |
-| `POST` | `/api/vehicles` | `201` created vehicle + `Location: /api/vehicles/{id}` header | `400`, `409` |
-| `PUT` | `/api/vehicles/{id}` | `200` updated vehicle | `400`, `404`, `409` |
-| `DELETE` | `/api/vehicles/{id}` | `204` no body | `404` |
-| `GET` | `/actuator/health` | `200` `{"status":"UP","components":{"db":{"status":"UP"},…}}` | `503` when the database is down |
+| `POST` | `/api/vehicles` | `201` created vehicle + `Location: /api/vehicles/{id}` header | `400`, `403`, `409` |
+| `PUT` | `/api/vehicles/{id}` | `200` updated vehicle | `400`, `403`, `404`, `409` |
+| `DELETE` | `/api/vehicles/{id}` | `204` no body | `403`, `404` |
+| `GET` | `/actuator/health` | `200` `{"status":"UP"}` (no component details: it is public) | `503` `{"status":"DOWN"}` when the database is down |
 
 `PUT` replaces all fields (send the full object). A vehicle may keep its own number on update.
 
@@ -106,14 +117,20 @@ Validation failures add `errors`: one message per field, ready to show next to f
 | `400` | A field is missing or invalid | `Validation failed` + `errors` |
 | `400` | Unknown `type`/`status` value | `Validation failed` + `errors: {"type": "Must be one of: CAR, SUV, …"}` |
 | `400` | Body is not valid JSON | `Request body is not valid JSON` |
+| `403` | Signed in, but the role may not do this (VIEWER changing data) | `You do not have permission to do this` |
 | `404` | No vehicle with that id | `Vehicle 42 not found` |
 | `409` | `vehicleNumber` already used by another vehicle (case and extra spaces ignored) | `Vehicle number KA-01 is already registered` |
+| `500` | Unexpected server error (details only in the server log) | `Something went wrong…` + `requestId` |
+
+Every response carries an `X-Request-Id` header (a caller may send its own: 1–64 letters, digits, hyphens).
+The same ID is on every server log line for that request, so quote it when reporting a problem.
 
 ## Try it with curl
 
 ```bash
 # Sign in and keep the token (bash)
-TOKEN=$(curl -s -X POST http://localhost:9001/api/auth/login -H "Content-Type: application/json"   -d '{"email":"admin@starkgroup.com","password":"<your password>"}' | sed -E 's/.*"accessToken":"([^"]+)".*//')
+TOKEN=$(curl -s -X POST http://localhost:9001/api/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"admin@starkgroup.com","password":"<your password>"}' | sed -E 's/.*"accessToken":"([^"]+)".*/\1/')
 AUTH="Authorization: Bearer $TOKEN"
 
 # Create
@@ -139,6 +156,6 @@ Browsers may call `/api/**` only from allowed origins: any `http://localhost` / 
 Set `CORS_ALLOWED_ORIGINS` (comma-separated) for production, e.g. the deployed Flutter URL.
 
 ## Not yet included
-- Roles/permissions (every signed-in user can do everything), user management, token refresh/revocation.
-- Login rate limiting (brute-force protection).
-- Paging/sorting/search on the list endpoint.
+- User management endpoints (accounts and roles are set in the database), token refresh/revocation
+  (see the risk acceptance in [`SECURITY.md`](../SECURITY.md)).
+- Paging/sorting/search on the list endpoint (not needed at the expected fleet size; see [`NFR.md`](../NFR.md)).

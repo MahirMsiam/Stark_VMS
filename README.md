@@ -68,8 +68,12 @@ cp .env.example .env      # then edit .env — it is git-ignored, never commit i
 | `JWT_TTL` | no | Session length (default `8h`) |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | yes (first run) | First login account, created on startup if missing (password 12+ characters) |
 | `CORS_ALLOWED_ORIGINS` | no | Web origins allowed to call the API (default: any `localhost` port) |
+| `LOGIN_MAX_FAILURES_PER_EMAIL` / `LOGIN_MAX_FAILURES_PER_ADDRESS` / `LOGIN_WINDOW` | no | Login throttling (defaults `5` / `20` / `15m`) |
 
 Real environment variables override `.env`.
+
+**Roles:** the admin account is `ADMIN` (full access). A read-only account is a `users` row with
+`role = 'VIEWER'` (see [`API.md`](vms-backend/API.md#roles)).
 
 ### 3. Start the backend
 ```bash
@@ -92,12 +96,12 @@ bodies and error cases: **[`vms-backend/API.md`](vms-backend/API.md)**.
 
 | Method | Path | Auth | Success | Errors |
 |---|---|---|---|---|
-| `POST` | `/api/auth/login` | public | `200` `{accessToken, tokenType, expiresAt, email}` | `400`, `401` |
+| `POST` | `/api/auth/login` | public | `200` `{accessToken, tokenType, expiresAt, email}` | `400`, `401`, `429` |
 | `GET` | `/api/vehicles` | Bearer | `200` list of vehicles | `401` |
 | `GET` | `/api/vehicles/{id}` | Bearer | `200` vehicle | `401`, `404` |
-| `POST` | `/api/vehicles` | Bearer | `201` vehicle + `Location` header | `400`, `401`, `409` |
-| `PUT` | `/api/vehicles/{id}` | Bearer | `200` vehicle | `400`, `401`, `404`, `409` |
-| `DELETE` | `/api/vehicles/{id}` | Bearer | `204` | `401`, `404` |
+| `POST` | `/api/vehicles` | Bearer, ADMIN | `201` vehicle + `Location` header | `400`, `401`, `403`, `409` |
+| `PUT` | `/api/vehicles/{id}` | Bearer, ADMIN | `200` vehicle | `400`, `401`, `403`, `404`, `409` |
+| `DELETE` | `/api/vehicles/{id}` | Bearer, ADMIN | `204` | `401`, `403`, `404` |
 | `GET` | `/actuator/health` | public | `200` | `503` if the database is down |
 
 Vehicle JSON:
@@ -147,6 +151,9 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9001/api/vehicles
   | `CORS_ALLOWED_ORIGINS` | the frontend URL only, e.g. `https://stark-vms-lpco.netlify.app` |
 
   Free instances sleep when idle: the first request after a pause can take about a minute.
+- **Deploy only green builds:** Render → Settings → Auto-Deploy = **After CI Checks Pass**, and GitHub →
+  Settings → Branches → protect `main` requiring the [CI](.github/workflows/ci.yml) checks. Then a failed test or a
+  critical security finding blocks the deploy (policy: [`SECURITY.md`](SECURITY.md)).
 
 **Frontend** (any static host, root directory `vms_stark`)
 ```bash
@@ -157,7 +164,7 @@ set only `API_BASE_URL` in Netlify. The API URL is compiled into the app and is 
 
 ## Tests
 ```bash
-cd vms-backend && ./mvnw verify     # unit + integration tests on an in-memory H2 database
+cd vms-backend && ./mvnw verify     # unit + integration tests on H2, plus real MySQL via Docker (skipped without Docker)
 cd vms_stark   && flutter test      # widget, API-contract and auth tests (live tests are skipped by default)
 ```
 
@@ -178,4 +185,5 @@ vms_stark/lib/
   auth/         AuthService, session handling
   models/ theme/
 ```
-More detail: [`vms-backend/README.md`](vms-backend/README.md) · [`vms_stark/README.md`](vms_stark/README.md)
+More detail: [`vms-backend/README.md`](vms-backend/README.md) · [`vms_stark/README.md`](vms_stark/README.md) ·
+security matrix and policy: [`SECURITY.md`](SECURITY.md) · quality targets and infrastructure decisions: [`NFR.md`](NFR.md)

@@ -1,6 +1,5 @@
 package com.starkgroup.vms.service;
 
-import java.util.List;
 import java.util.Locale;
 
 import org.springframework.security.core.userdetails.User;
@@ -26,7 +25,7 @@ public class AppUserDetailsService implements UserDetailsService {
 		return repository.findByEmail(email.trim().toLowerCase(Locale.ROOT))
 				.map(user -> User.withUsername(user.getEmail())
 						.password(user.getPasswordHash())
-						.authorities(List.of())
+						.roles(user.getRole().name())
 						.build())
 				.orElseThrow(() -> new UsernameNotFoundException("Unknown user"));
 	}

@@ -42,5 +42,8 @@ public record VehicleRequest(
 	public VehicleRequest {
 		vehicleNumber = vehicleNumber == null ? null
 				: vehicleNumber.trim().toUpperCase(Locale.ROOT).replaceAll("\\s+", " ");
+		company = company == null ? null : company.trim();
+		brand = brand == null ? null : brand.trim();
+		model = model == null ? null : model.trim();
 	}
 }

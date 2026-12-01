@@ -10,3 +10,15 @@
 
 [build.environment]
   FLUTTER_VERSION = "3.50.1"
+
+# Security headers for every page (Netlify already adds HSTS on its HTTPS domains).
+# The CSP only restricts what is safe for Flutter Web: no framing (clickjacking), no plugins, no <base> hijack.
+# shortcut: script-src/connect-src are not restricted yet; tighten them after testing the built app with them.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"

@@ -11,6 +11,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import com.starkgroup.vms.entity.AppUser;
+import com.starkgroup.vms.entity.Role;
 import com.starkgroup.vms.repository.AppUserRepository;
 
 /**
@@ -45,7 +46,7 @@ public class AdminAccountInitializer implements ApplicationRunner {
 			throw new IllegalStateException("ADMIN_PASSWORD must be at least 12 characters");
 		}
 		if (!users.existsByEmail(email)) {
-			users.save(AppUser.create(email, passwordEncoder.encode(password)));
+			users.save(AppUser.create(email, passwordEncoder.encode(password), Role.ADMIN));
 			log.info("Created admin account {}", email); // email only, never the password
 		}
 	}

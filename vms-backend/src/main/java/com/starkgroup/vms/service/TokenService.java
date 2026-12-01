@@ -2,6 +2,7 @@ package com.starkgroup.vms.service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -16,6 +17,8 @@ import org.springframework.stereotype.Service;
 public class TokenService {
 
 	public static final String ISSUER = "vms-backend";
+	/** Token claim that carries the role names, e.g. ["ADMIN"]. */
+	public static final String ROLES_CLAIM = "roles";
 
 	public record IssuedToken(String value, Instant expiresAt) {
 	}
@@ -28,12 +31,13 @@ public class TokenService {
 		this.ttl = ttl;
 	}
 
-	public IssuedToken issue(String email) {
+	public IssuedToken issue(String email, List<String> roles) {
 		Instant now = Instant.now();
 		Instant expiresAt = now.plus(ttl);
 		JwtClaimsSet claims = JwtClaimsSet.builder()
 				.issuer(ISSUER)
 				.subject(email)
+				.claim(ROLES_CLAIM, roles)
 				.issuedAt(now)
 				.expiresAt(expiresAt)
 				.build();

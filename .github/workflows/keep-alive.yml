@@ -3,6 +3,9 @@ name: Keep backend awake
 # Render's free plan stops the backend after ~15 minutes without traffic, and waking it takes about a minute.
 # Calling the public health check (which also queries the database) every 10 minutes keeps both active.
 # A failed run here also means production is down: GitHub emails a notice on scheduled-run failures.
+# Known limits (workaround, not an availability guarantee): GitHub delays cron runs under load and disables
+# scheduled workflows after 60 days without repository activity. Use a real uptime monitor if alerts matter.
+# Override the URL with the repository variable HEALTH_URL (Settings -> Secrets and variables -> Actions -> Variables).
 on:
   schedule:
     - cron: "*/10 * * * *" # GitHub may delay scheduled runs by a few minutes under load
@@ -17,5 +20,5 @@ jobs:
     steps:
       - name: Ping backend health check
         env:
-          HEALTH_URL: https://stark-vms-jth1.onrender.com/actuator/health
+          HEALTH_URL: ${{ vars.HEALTH_URL || 'https://stark-vms-jth1.onrender.com/actuator/health' }}
         run: curl -fsS --max-time 120 --retry 3 --retry-delay 20 --retry-all-errors "$HEALTH_URL"
