@@ -1,15 +1,24 @@
 # Weekly pull requests for outdated or vulnerable dependencies. CI (ci.yml) checks each one before merge.
+# Updates are grouped per ecosystem: one PR per week each, so PRs touching neighbouring lines never conflict.
 version: 2
 updates:
   - package-ecosystem: maven
     directory: /vms-backend
     schedule: { interval: weekly }
+    groups:
+      maven: { patterns: ["*"] }
   - package-ecosystem: docker # the digest-pinned base images in vms-backend/Dockerfile
     directory: /vms-backend
     schedule: { interval: weekly }
+    groups:
+      docker: { patterns: ["*"] }
   - package-ecosystem: pub
     directory: /vms_stark
     schedule: { interval: weekly }
+    groups:
+      pub: { patterns: ["*"] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      github-actions: { patterns: ["*"] }
