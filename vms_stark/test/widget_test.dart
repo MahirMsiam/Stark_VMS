@@ -818,6 +818,37 @@ void main() {
     expect(find.descendant(of: find.byType(DataTable), matching: find.text('Karim Mia')), findsOneWidget);
   });
 
+  testWidgets('setting an assigned vehicle Inactive shows the unassign message, not a duplicate-number error', (tester) async {
+    final vehicles = FakeVehicleRepository();
+    final drivers = FakeDriverRepository();
+    final assignments = FakeAssignmentRepository(vehicles, drivers);
+    await assignments.assign(vehicleId: 1, driverId: 2, vehicleVersion: 0);
+    await _pumpApp(tester, repository: vehicles, drivers: drivers, assignments: assignments, route: AppRoutes.editVehicle(1));
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Inactive'));
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Unassign the driver before setting the vehicle to Inactive'), findsOneWidget);
+    expect(find.textContaining('already registered'), findsNothing);
+    expect(find.text('Edit Vehicle'), findsOneWidget); // stayed on the form, nothing lost
+  });
+
+  testWidgets('editing a vehicle does not unassign its driver', (tester) async {
+    final vehicles = FakeVehicleRepository();
+    final drivers = FakeDriverRepository();
+    final assignments = FakeAssignmentRepository(vehicles, drivers);
+    await assignments.assign(vehicleId: 1, driverId: 2, vehicleVersion: 0);
+    await _pumpApp(tester, repository: vehicles, drivers: drivers, assignments: assignments, route: AppRoutes.editVehicle(1));
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Model'), 'LPT 1618');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Karim Mia'), findsWidgets); // back on the vehicle page, still driven by Karim
+    expect(find.text('No driver assigned'), findsNothing);
+  });
+
   testWidgets('deleting a vehicle with history shows the server\'s reason and keeps the vehicle', (tester) async {
     await _pumpApp(tester, repository: _VehiclesWithHistory(), route: AppRoutes.vehicle(1));
 

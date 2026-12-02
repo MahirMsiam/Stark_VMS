@@ -82,8 +82,14 @@ class FakeVehicleRepository implements VehicleRepository {
     final index = _vehicles.indexWhere((v) => v.id == vehicle.id);
     if (index == -1) throw StateError('Vehicle ${vehicle.id} not found');
     if (vehicle.version != _vehicles[index].version) throw StaleVehicleException(); // same rule as the backend
+    final stored = _vehicles[index];
+    // Same rule as the backend: an assigned vehicle cannot be set Inactive (unassign first).
+    if (vehicle.status == VehicleStatus.inactive && stored.driver != null) {
+      throw const DataException('Unassign the driver before setting the vehicle to Inactive');
+    }
     _rejectDuplicate(vehicle);
-    return _vehicles[index] = vehicle.copyWith(version: _vehicles[index].version! + 1);
+    // An edit never changes who drives the vehicle: that is only done by assigning (the form's copy has no driver).
+    return _vehicles[index] = vehicle.copyWith(version: stored.version! + 1, driver: () => stored.driver);
   }
 
   @override

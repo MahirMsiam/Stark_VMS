@@ -167,6 +167,21 @@ void main() {
     expect(() => r.create(draft), throwsA(isA<DuplicateVehicleNumberException>()));
   });
 
+  test('a 409 with a different rule code is not a duplicate number: its own message reaches the form', () async {
+    final r = repo((_) async => json({
+          'status': 409,
+          'code': 'VEHICLE_HAS_DRIVER',
+          'detail': 'Unassign the driver before setting the vehicle to Inactive',
+        }, 409));
+    for (final call in [() => r.update(draft.copyWith(id: 7, version: 1)), () => r.create(draft)]) {
+      await expectLater(
+          call(),
+          throwsA(allOf(
+              isNot(isA<DuplicateVehicleNumberException>()),
+              isA<ApiException>().having((e) => e.message, 'message', 'Unassign the driver before setting the vehicle to Inactive'))));
+    }
+  });
+
   test('400 field errors on save become VehicleValidationException with the field map', () async {
     final r = repo((_) async => json({
           'status': 400,

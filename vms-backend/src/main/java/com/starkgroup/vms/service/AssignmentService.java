@@ -6,7 +6,7 @@ import java.time.Instant;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -144,11 +144,13 @@ public class AssignmentService {
 		open.close(at, by);
 	}
 
-	/** The database is the final guard: the unique key catches two vehicles claiming one driver, the version column a concurrent edit. */
+	/** The database is the final guard: the unique key catches two vehicles claiming one driver, the version column (or a lock conflict) a concurrent edit. */
 	private VehicleResponse flush(Vehicle vehicle, Driver driver) {
 		try {
 			return VehicleResponse.from(vehicles.saveAndFlush(vehicle));
-		} catch (ObjectOptimisticLockingFailureException ex) {
+		} catch (ConcurrencyFailureException ex) {
+			// A concurrent edit (version column) or, on some databases, a lock conflict or deadlock between racing
+			// requests: either way the answer for the caller is "someone else got there first, try again", never a 500.
 			throw stale(vehicle.getId());
 		} catch (DataIntegrityViolationException ex) {
 			if (String.valueOf(ex.getMostSpecificCause().getMessage()).toLowerCase().contains("uk_vehicles_driver_id")) {

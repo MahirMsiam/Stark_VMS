@@ -68,14 +68,20 @@ class ApiVehicleRepository implements VehicleRepository {
   Future<void> delete(int id) => _api.delete('$_path/$id');
 
   /// Turns the backend's save errors into domain errors the form understands:
-  /// 409 = stale version (code STALE_VERSION) or duplicate Vehicle Number, 400 + "errors" = per-field validation messages.
+  /// 409 is told apart by `code`: STALE_VERSION, DUPLICATE_VEHICLE_NUMBER (also when an older server sends no code), or
+  /// any other rule (e.g. VEHICLE_HAS_DRIVER), whose message is already written for people and is shown as it is.
+  /// 400 + "errors" = per-field validation messages.
   static Future<Vehicle> _mapSaveErrors(Vehicle vehicle, Future<Vehicle> Function() call) async {
     try {
       return await call();
     } on ApiException catch (e) {
       if (e.statusCode == 409) {
-        if (e.code == 'STALE_VERSION') throw StaleVehicleException();
-        throw DuplicateVehicleNumberException(vehicle.vehicleNumber);
+        switch (e.code) {
+          case 'STALE_VERSION':
+            throw StaleVehicleException();
+          case 'DUPLICATE_VEHICLE_NUMBER' || null:
+            throw DuplicateVehicleNumberException(vehicle.vehicleNumber);
+        }
       }
       if (e.statusCode == 400 && e.fieldErrors.isNotEmpty) {
         throw VehicleValidationException(e.message, e.fieldErrors);
