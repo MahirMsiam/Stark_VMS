@@ -76,8 +76,8 @@ class VehicleControllerTests {
 		// Read list + one
 		mvc.perform(get("/api/vehicles"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(2)))
-				.andExpect(jsonPath("$[1].vehicleNumber").value("CHATTA-99"));
+				.andExpect(jsonPath("$.items", hasSize(2)))
+				.andExpect(jsonPath("$.items[1].vehicleNumber").value("CHATTA-99"));
 		mvc.perform(get("/api/vehicles/" + id))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("ACTIVE"));
@@ -163,7 +163,7 @@ class VehicleControllerTests {
 		send(post("/api/vehicles"), json("A  B", "ACTIVE"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.errors.vehicleNumber").value("Vehicle number must be 4-30 characters"));
-		mvc.perform(get("/api/vehicles")).andExpect(jsonPath("$", hasSize(0)));
+		mvc.perform(get("/api/vehicles")).andExpect(jsonPath("$.items", hasSize(0)));
 	}
 
 	@Test

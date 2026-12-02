@@ -1,4 +1,5 @@
 import '../models/vehicle.dart';
+import '../models/vehicle_query.dart';
 import 'data_exception.dart';
 
 export 'data_exception.dart';
@@ -10,8 +11,14 @@ export 'data_exception.dart';
 /// Swapping implementations changes no screen (Open/Closed).
 /// Failures are thrown as [DataException], whose message is safe to show users.
 abstract interface class VehicleRepository {
-  /// All vehicles, oldest first.
-  Future<List<Vehicle>> getAll();
+  /// One page of vehicles matching the search text and filters, in the requested order.
+  Future<VehiclePage> search(VehicleQuery query);
+
+  /// Fleet totals (all vehicles, whatever the list is currently showing).
+  Future<VehicleSummary> summary();
+
+  /// One vehicle by id. Throws [VehicleNotFoundException] if it does not exist (any more).
+  Future<Vehicle> getById(int id);
 
   /// Saves a new vehicle (its id is ignored) and returns it with the id the store assigned.
   /// Throws [DuplicateVehicleNumberException] if the number is taken,
@@ -33,6 +40,11 @@ class VehicleValidationException extends DataException {
   const VehicleValidationException(super.message, this.fieldErrors);
 
   final Map<String, String> fieldErrors;
+}
+
+/// No vehicle has this id: it was deleted, or the address is wrong (the backend answers HTTP 404).
+class VehicleNotFoundException extends DataException {
+  const VehicleNotFoundException() : super('This vehicle no longer exists.');
 }
 
 /// Someone else saved this vehicle after it was loaded (the backend answers HTTP 409, code STALE_VERSION).

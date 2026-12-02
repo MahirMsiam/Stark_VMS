@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../data/company_repository.dart';
 import '../data/vehicle_repository.dart';
 import '../models/vehicle.dart';
+import '../models/vehicle_query.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/confirm_dialog.dart';
@@ -11,58 +16,135 @@ import '../widgets/responsive_grid.dart';
 import '../widgets/stat_card.dart';
 import '../widgets/vehicle_badges.dart';
 
+/// The fleet list. Search, filters, sorting and paging all happen on the server ([VehicleRepository.search]),
+/// so the list stays fast however many vehicles there are; this screen only holds the current [VehicleQuery].
 class VehicleListScreen extends StatefulWidget {
-  const VehicleListScreen({super.key, required this.vehicles});
+  const VehicleListScreen({super.key, required this.vehicles, required this.companies});
 
   final VehicleRepository vehicles;
+  final CompanyRepository companies;
 
   @override
   State<VehicleListScreen> createState() => _VehicleListScreenState();
 }
 
 class _VehicleListScreenState extends State<VehicleListScreen> {
-  final _searchController = TextEditingController();
-  VehicleStatus? _statusFilter; // null = all
+  /// Search waits for a pause in typing, so each keystroke does not become a request.
+  static const _searchPause = Duration(milliseconds: 300);
 
-  List<Vehicle>? _all; // null until the first load finishes
-  String? _loadError; // user-facing message when the last load failed
+  /// Sortable columns, in the order they appear in the table (the ACTIONS column has no sort).
+  static const _sortFields = [
+    VehicleSortField.vehicleNumber,
+    VehicleSortField.status,
+    VehicleSortField.company,
+    VehicleSortField.type,
+    VehicleSortField.brand,
+    VehicleSortField.model,
+  ];
+  static const _headings = ['VEHICLE NUMBER', 'STATUS', 'COMPANY', 'TYPE', 'BRAND', 'MODEL'];
+
+  final _searchController = TextEditingController();
+  Timer? _searchTimer;
+  VehicleQuery _query = const VehicleQuery();
+
+  VehiclePage? _page; // null until the first load finishes
+  VehicleSummary? _summary; // null until loaded; cards stay hidden if it never loads
+  List<String> _companies = const []; // for the company filter; empty if it could not be loaded
+  String? _loadError; // user-facing message when the last page load failed
+  bool _loading = false;
+  int _requestNumber = 0; // lets a late answer to an old query be recognised and dropped
   final Set<int> _deleting = {}; // rows with a delete request in flight
 
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _loadError = null);
-    try {
-      final vehicles = await widget.vehicles.getAll();
-      if (mounted) setState(() => _all = vehicles);
-    } catch (e) {
-      if (mounted) setState(() => _loadError = userMessage(e));
-    }
+    _loadPage();
+    _loadSummary();
+    _loadCompanies();
   }
 
   @override
   void dispose() {
+    _searchTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  bool get _hasFilters => _searchController.text.isNotEmpty || _statusFilter != null;
+  // ---------- Loading ----------
 
-  bool _matches(Vehicle v) {
-    final q = _searchController.text.trim().toLowerCase();
-    final matchesText = [v.vehicleNumber, v.company, v.brand, v.model, v.type.label]
-        .any((field) => field.toLowerCase().contains(q));
-    return matchesText && (_statusFilter == null || v.status == _statusFilter);
+  Future<void> _loadPage() async {
+    final request = ++_requestNumber;
+    setState(() {
+      _loadError = null;
+      _loading = true;
+    });
+    try {
+      final page = await widget.vehicles.search(_query);
+      if (!mounted || request != _requestNumber) return; // a newer query was sent meanwhile: drop this answer
+      final lastPage = math.max(0, page.totalPages - 1);
+      if (_query.page > lastPage) {
+        // Rows were deleted (here or elsewhere) and this page no longer exists: step back to the last one.
+        setState(() => _query = _query.copyWith(page: lastPage));
+        await _loadPage();
+        return;
+      }
+      setState(() {
+        _page = page;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted && request == _requestNumber) {
+        setState(() {
+          _loadError = userMessage(e);
+          _loading = false;
+        });
+      }
+    }
   }
 
-  void _clearFilters() => setState(() {
-        _searchController.clear();
-        _statusFilter = null;
-      });
+  Future<void> _loadSummary() async {
+    try {
+      final summary = await widget.vehicles.summary();
+      if (mounted) setState(() => _summary = summary);
+    } catch (_) {
+      // The cards are a convenience: keep the last numbers (or none) instead of failing the whole page.
+    }
+  }
+
+  Future<void> _loadCompanies() async {
+    try {
+      final names = await widget.companies.getAll();
+      if (mounted) setState(() => _companies = names);
+    } catch (_) {
+      // Without the list the company filter is simply not offered.
+    }
+  }
+
+  // ---------- Changing the query ----------
+
+  void _apply(VehicleQuery next) {
+    setState(() => _query = next);
+    _loadPage();
+  }
+
+  void _onSearchChanged(String text) {
+    _searchTimer?.cancel();
+    _searchTimer = Timer(_searchPause, () => _apply(_query.copyWith(text: text, page: 0)));
+    setState(() {}); // shows or hides "Clear filters" right away
+  }
+
+  bool get _showClearFilters => _searchController.text.isNotEmpty || _query.hasFilters;
+
+  void _clearFilters() {
+    _searchTimer?.cancel();
+    _searchController.clear();
+    _apply(_query.withoutFilters());
+  }
+
+  void _sortBy(VehicleSortField field, bool ascending) =>
+      _apply(_query.copyWith(sort: field, ascending: ascending, page: 0));
+
+  // ---------- Delete ----------
 
   Future<void> _confirmDelete(Vehicle vehicle) async {
     final confirmed = await confirmDestructive(
@@ -81,14 +163,16 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
       messenger.showSnackBar(SnackBar(
           content: Text('Could not delete ${vehicle.vehicleNumber}. ${userMessage(e)}')));
     }
-    // The row disappears only now, from a fresh read of the store (the source of truth).
-    await _load();
+    // The row disappears only now, from a fresh read of the store (the source of truth); totals refresh too.
+    await Future.wait([_loadPage(), _loadSummary()]);
     if (mounted) setState(() => _deleting.remove(vehicle.id));
   }
 
+  // ---------- UI ----------
+
   @override
   Widget build(BuildContext context) {
-    final all = _all;
+    final summary = _summary;
     return AppShell(
       selectedIndex: 0,
       child: Column(
@@ -99,12 +183,57 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
             subtitle: 'Fleet registry and operational status across Stark Group',
             action: _registerButton(),
           ),
-          if (all != null)
-            ..._buildContent(all)
-          else
-            Card(child: _loadError != null ? _buildLoadError() : _buildLoading()),
+          if (summary != null) ...[
+            _buildStatCards(summary),
+            const SizedBox(height: AppSpacing.lg),
+          ],
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildFilters(),
+                // Old rows stay visible while a new query loads; this thin bar says something is happening.
+                if (_loading && _page != null) const LinearProgressIndicator(minHeight: 2) else const Divider(),
+                _buildBody(),
+              ],
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _buildStatCards(VehicleSummary summary) => ResponsiveGrid(
+        minItemWidth: 220,
+        children: [
+          StatCard(label: 'Total vehicles', value: summary.total, icon: Icons.garage_outlined, color: AppTheme.navy),
+          for (final s in VehicleStatus.values)
+            StatCard(
+              label: s.label,
+              value: summary.count(s),
+              icon: switch (s) {
+                VehicleStatus.active => Icons.check_circle_outline,
+                VehicleStatus.maintenance => Icons.build_outlined,
+                VehicleStatus.inactive => Icons.block_outlined,
+              },
+              color: StatusBadge.colorsFor(s).$2,
+            ),
+        ],
+      );
+
+  Widget _buildBody() {
+    final page = _page;
+    if (_loadError != null) return _buildLoadError();
+    if (page == null) return _buildLoading();
+    if (page.items.isEmpty) return _buildEmptyState(fleetIsEmpty: !_query.hasFilters);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildTable(page.items),
+        const Divider(),
+        _buildPager(page),
+      ],
     );
   }
 
@@ -128,65 +257,13 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.slate)),
             const SizedBox(height: AppSpacing.lg),
             OutlinedButton.icon(
-              onPressed: _load,
+              onPressed: _loadPage,
               icon: const Icon(Icons.refresh),
               label: const Text('Try again'),
             ),
           ],
         ),
       );
-
-  List<Widget> _buildContent(List<Vehicle> all) {
-    final vehicles = all.where(_matches).toList();
-    int count(VehicleStatus s) => all.where((v) => v.status == s).length;
-
-    return [
-          ResponsiveGrid(
-            minItemWidth: 220,
-            children: [
-              StatCard(label: 'Total vehicles', value: all.length, icon: Icons.garage_outlined, color: AppTheme.navy),
-              for (final s in VehicleStatus.values)
-                StatCard(
-                  label: s.label,
-                  value: count(s),
-                  icon: switch (s) {
-                    VehicleStatus.active => Icons.check_circle_outline,
-                    VehicleStatus.maintenance => Icons.build_outlined,
-                    VehicleStatus.inactive => Icons.block_outlined,
-                  },
-                  color: StatusBadge.colorsFor(s).$2,
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildFilters(),
-                const Divider(),
-                if (vehicles.isEmpty)
-                  _buildEmptyState(fleetIsEmpty: all.isEmpty)
-                else ...[
-                  _buildTable(vehicles),
-                  const Divider(),
-                  Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    child: Text(
-                      'Showing ${vehicles.length} of ${all.length} vehicles',
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodyMedium
-                          ?.copyWith(color: AppTheme.slate),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-    ];
-  }
 
   Widget _buildFilters() {
     return Padding(
@@ -206,22 +283,52 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
                 prefixIcon: Icon(Icons.search),
                 isDense: true,
               ),
-              onChanged: (_) => setState(() {}),
+              onChanged: _onSearchChanged,
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
           ChoiceChip(
             label: const Text('All'),
-            selected: _statusFilter == null,
-            onSelected: (_) => setState(() => _statusFilter = null),
+            selected: _query.status == null,
+            onSelected: (_) => _apply(_query.copyWith(status: () => null, page: 0)),
           ),
           for (final s in VehicleStatus.values)
             ChoiceChip(
               label: Text(s.label),
-              selected: _statusFilter == s,
-              onSelected: (selected) => setState(() => _statusFilter = selected ? s : null),
+              selected: _query.status == s,
+              onSelected: (selected) => _apply(_query.copyWith(status: () => selected ? s : null, page: 0)),
             ),
-          if (_hasFilters)
+          SizedBox(
+            width: 170,
+            child: DropdownButtonFormField<VehicleType?>(
+              // The key rebuilds the field when "Clear filters" resets the value from outside.
+              key: ValueKey('type-${_query.type}'),
+              initialValue: _query.type,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Type', isDense: true),
+              items: [
+                const DropdownMenuItem(value: null, child: Text('All types')),
+                for (final t in VehicleType.values) DropdownMenuItem(value: t, child: Text(t.label)),
+              ],
+              onChanged: (t) => _apply(_query.copyWith(type: () => t, page: 0)),
+            ),
+          ),
+          if (_companies.isNotEmpty)
+            SizedBox(
+              width: 200,
+              child: DropdownButtonFormField<String?>(
+                key: ValueKey('company-${_query.company}'),
+                initialValue: _query.company,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Company', isDense: true),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('All companies')),
+                  for (final c in _companies) DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (c) => _apply(_query.copyWith(company: () => c, page: 0)),
+              ),
+            ),
+          if (_showClearFilters)
             TextButton.icon(
               onPressed: _clearFilters,
               icon: const Icon(Icons.close),
@@ -242,8 +349,10 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
   Widget _buildEmptyState({required bool fleetIsEmpty}) {
     final text = Theme.of(context).textTheme;
     final filters = [
-      if (_searchController.text.trim().isNotEmpty) '"${_searchController.text.trim()}"',
-      if (_statusFilter != null) 'status ${_statusFilter!.label}',
+      if (_query.text.trim().isNotEmpty) '"${_query.text.trim()}"',
+      if (_query.status != null) 'status ${_query.status!.label}',
+      if (_query.type != null) 'type ${_query.type!.label}',
+      if (_query.company != null) 'company ${_query.company}',
     ].join(' with ');
 
     final (icon, title, message, action) = fleetIsEmpty
@@ -294,8 +403,36 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
     );
   }
 
+  /// "Showing 21–25 of 25 vehicles" with previous / next buttons.
+  Widget _buildPager(VehiclePage page) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Showing ${page.firstRow}–${page.lastRow} of ${page.totalItems} vehicles',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.slate),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Previous page',
+            icon: const Icon(Icons.chevron_left),
+            onPressed: page.hasPrevious && !_loading ? () => _apply(_query.copyWith(page: page.page - 1)) : null,
+          ),
+          IconButton(
+            tooltip: 'Next page',
+            icon: const Icon(Icons.chevron_right),
+            onPressed: page.hasNext && !_loading ? () => _apply(_query.copyWith(page: page.page + 1)) : null,
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTable(List<Vehicle> vehicles) {
     final error = Theme.of(context).colorScheme.error;
+    final sortIndex = _sortFields.indexOf(_query.sort);
     // Fills the card on desktop; scrolls sideways on narrower tablets.
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
@@ -305,15 +442,17 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
           child: DataTable(
             dataRowMinHeight: 56,
             dataRowMaxHeight: 56,
+            columnSpacing: 28, // sort arrows widen the headings; keeps all columns on screen at laptop widths
+            sortColumnIndex: sortIndex < 0 ? null : sortIndex, // the default order (oldest first) shows no arrow
+            sortAscending: _query.ascending,
             // The two fields people look for first sit side by side on the left.
-            columns: const [
-              DataColumn(label: Text('VEHICLE NUMBER')),
-              DataColumn(label: Text('STATUS')),
-              DataColumn(label: Text('COMPANY')),
-              DataColumn(label: Text('TYPE')),
-              DataColumn(label: Text('BRAND')),
-              DataColumn(label: Text('MODEL')),
-              DataColumn(label: Text('ACTIONS')),
+            columns: [
+              for (final (i, heading) in _headings.indexed)
+                DataColumn(
+                  label: Text(heading),
+                  onSort: (_, ascending) => _sortBy(_sortFields[i], ascending),
+                ),
+              const DataColumn(label: Text('ACTIONS')),
             ],
             rows: [
               for (final (i, v) in vehicles.indexed)

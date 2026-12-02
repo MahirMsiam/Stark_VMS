@@ -1,8 +1,9 @@
 import 'package:vms_stark/data/vehicle_repository.dart';
 import 'package:vms_stark/models/vehicle.dart';
+import 'package:vms_stark/models/vehicle_query.dart';
 
 /// In-memory [VehicleRepository] for widget tests (test code only: the app uses the API).
-/// Behaves like the backend: assigns ids, rejects duplicate numbers.
+/// Behaves like the backend: assigns ids, rejects duplicate numbers, searches/sorts/pages like GET /api/vehicles.
 /// Each instance has its own data, so tests never affect each other.
 class FakeVehicleRepository implements VehicleRepository {
   FakeVehicleRepository({List<Vehicle>? seed}) : _vehicles = [...(seed ?? sampleVehicles)] {
@@ -13,7 +14,52 @@ class FakeVehicleRepository implements VehicleRepository {
   late int _nextId;
 
   @override
-  Future<List<Vehicle>> getAll() async => List.unmodifiable(_vehicles);
+  Future<VehiclePage> search(VehicleQuery query) async {
+    final text = query.text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final rows = _vehicles
+        .where((v) =>
+            (text.isEmpty ||
+                [v.vehicleNumber, v.company, v.brand, v.model].any((f) => f.toLowerCase().contains(text))) &&
+            (query.status == null || v.status == query.status) &&
+            (query.type == null || v.type == query.type) &&
+            (query.company == null || v.company == query.company))
+        .toList()
+      ..sort((a, b) {
+        final byField = _compare(a, b, query.sort) * (query.ascending ? 1 : -1);
+        return byField != 0 ? byField : a.id!.compareTo(b.id!); // same tiebreak as the backend
+      });
+    final start = query.page * query.size;
+    return VehiclePage(
+      items: rows.skip(start).take(query.size).toList(),
+      page: query.page,
+      size: query.size,
+      totalItems: rows.length,
+      totalPages: (rows.length / query.size).ceil(),
+    );
+  }
+
+  static int _compare(Vehicle a, Vehicle b, VehicleSortField field) => switch (field) {
+        VehicleSortField.id => a.id!.compareTo(b.id!),
+        VehicleSortField.vehicleNumber => a.vehicleNumber.compareTo(b.vehicleNumber),
+        VehicleSortField.status => a.status.name.compareTo(b.status.name),
+        VehicleSortField.company => a.company.compareTo(b.company),
+        VehicleSortField.type => a.type.name.compareTo(b.type.name),
+        VehicleSortField.brand => a.brand.compareTo(b.brand),
+        VehicleSortField.model => a.model.compareTo(b.model),
+      };
+
+  @override
+  Future<VehicleSummary> summary() async => VehicleSummary(
+        total: _vehicles.length,
+        byStatus: {for (final s in VehicleStatus.values) s: _vehicles.where((v) => v.status == s).length},
+      );
+
+  @override
+  Future<Vehicle> getById(int id) async {
+    final matches = _vehicles.where((v) => v.id == id);
+    if (matches.isEmpty) throw const VehicleNotFoundException();
+    return matches.first;
+  }
 
   @override
   Future<Vehicle> create(Vehicle vehicle) async {

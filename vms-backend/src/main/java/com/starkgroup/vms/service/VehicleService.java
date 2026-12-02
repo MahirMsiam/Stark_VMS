@@ -1,22 +1,29 @@
 package com.starkgroup.vms.service;
 
-import java.util.List;
+import java.util.EnumMap;
+import java.util.Map;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.starkgroup.vms.dto.PageResponse;
 import com.starkgroup.vms.dto.VehicleRequest;
 import com.starkgroup.vms.dto.VehicleResponse;
+import com.starkgroup.vms.dto.VehicleSearch;
+import com.starkgroup.vms.dto.VehicleSummary;
 import com.starkgroup.vms.entity.Vehicle;
+import com.starkgroup.vms.entity.VehicleStatus;
 import com.starkgroup.vms.exception.DuplicateVehicleNumberException;
 import com.starkgroup.vms.exception.ResourceNotFoundException;
 import com.starkgroup.vms.exception.StaleVehicleException;
 import com.starkgroup.vms.exception.UnknownCompanyException;
 import com.starkgroup.vms.repository.CompanyRepository;
 import com.starkgroup.vms.repository.VehicleRepository;
+import com.starkgroup.vms.repository.VehicleSpecifications;
 
 /** Vehicle business rules. The only place vehicles are created, changed or deleted. */
 @Service
@@ -34,8 +41,24 @@ public class VehicleService {
 	}
 
 	@Transactional(readOnly = true)
-	public List<VehicleResponse> findAll() {
-		return repository.findAll(Sort.by("id")).stream().map(VehicleResponse::from).toList();
+	public PageResponse<VehicleResponse> search(VehicleSearch search) {
+		Sort sort = Sort.by(Sort.Direction.fromString(search.direction()), search.sort());
+		if (!"id".equals(search.sort())) {
+			sort = sort.and(Sort.by("id")); // vehicles tied on the sort field keep a fixed order, so pages never repeat or skip rows
+		}
+		return PageResponse.from(
+				repository.findAll(VehicleSpecifications.matching(search), PageRequest.of(search.page(), search.size(), sort)),
+				VehicleResponse::from);
+	}
+
+	@Transactional(readOnly = true)
+	public VehicleSummary summary() {
+		Map<VehicleStatus, Long> byStatus = new EnumMap<>(VehicleStatus.class);
+		for (VehicleStatus status : VehicleStatus.values()) {
+			byStatus.put(status, 0L);
+		}
+		repository.countByStatus().forEach(row -> byStatus.put(row.getStatus(), row.getCount()));
+		return new VehicleSummary(byStatus.values().stream().mapToLong(Long::longValue).sum(), byStatus);
 	}
 
 	@Transactional(readOnly = true)

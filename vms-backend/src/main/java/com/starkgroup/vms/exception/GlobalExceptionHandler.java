@@ -121,8 +121,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
 			HttpHeaders headers, HttpStatusCode status, WebRequest request) {
 		Map<String, String> errors = new LinkedHashMap<>();
-		ex.getBindingResult().getFieldErrors()
-				.forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+		// A value that could not even be converted (e.g. status=FLYING) gets a fixed message, never the converter's.
+		ex.getBindingResult().getFieldErrors().forEach(error -> errors.putIfAbsent(error.getField(),
+				error.isBindingFailure() ? "Invalid value" : error.getDefaultMessage()));
 
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, "Validation failed");
 		problem.setProperty("errors", errors);

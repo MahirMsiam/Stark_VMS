@@ -7,6 +7,7 @@ import 'package:vms_stark/data/api_client.dart';
 import 'package:vms_stark/data/api_vehicle_repository.dart';
 import 'package:vms_stark/data/vehicle_repository.dart';
 import 'package:vms_stark/models/vehicle.dart';
+import 'package:vms_stark/models/vehicle_query.dart';
 
 /// Contract tests: requests and responses exactly as in vms-backend/API.md.
 void main() {
@@ -30,17 +31,72 @@ void main() {
   http.Response json(Object body, int status) => http.Response(jsonEncode(body), status,
       headers: {'content-type': 'application/json'});
 
-  test('getAll reads the list and maps API enums', () async {
-    final vehicles = await repo((req) async {
-      expect(req.method, 'GET');
-      expect(req.url.toString(), 'http://api.test/api/vehicles');
-      return json([truckJson], 200);
-    }).getAll();
+  Map<String, Object> pageJson({int page = 0, int totalItems = 1, int totalPages = 1}) => {
+        'items': [truckJson],
+        'page': page,
+        'size': 20,
+        'totalItems': totalItems,
+        'totalPages': totalPages,
+      };
 
-    expect(vehicles.single.id, 7);
-    expect(vehicles.single.type, VehicleType.truck);
-    expect(vehicles.single.status, VehicleStatus.active);
-    expect(vehicles.single.version, 2);
+  test('search sends only what is set and maps the page and API enums', () async {
+    final result = await repo((req) async {
+      expect(req.method, 'GET');
+      expect(req.url.path, '/api/vehicles');
+      expect(req.url.queryParameters, {'sort': 'id', 'direction': 'asc', 'page': '0', 'size': '20'});
+      return json(pageJson(), 200);
+    }).search(const VehicleQuery());
+
+    expect(result.items.single.id, 7);
+    expect(result.items.single.type, VehicleType.truck);
+    expect(result.items.single.status, VehicleStatus.active);
+    expect(result.items.single.version, 2);
+    expect((result.page, result.size, result.totalItems, result.totalPages), (0, 20, 1, 1));
+  });
+
+  test('search puts text, filters, sort and page in the query string, encoded', () async {
+    await repo((req) async {
+      expect(req.url.queryParameters, {
+        'q': 'dhaka & co',
+        'status': 'MAINTENANCE',
+        'type': 'VAN',
+        'company': 'Stark Motors',
+        'sort': 'vehicleNumber',
+        'direction': 'desc',
+        'page': '2',
+        'size': '20',
+      });
+      return json(pageJson(page: 2, totalItems: 50, totalPages: 3), 200);
+    }).search(const VehicleQuery(
+        text: '  dhaka & co ',
+        status: VehicleStatus.maintenance,
+        type: VehicleType.van,
+        company: 'Stark Motors',
+        sort: VehicleSortField.vehicleNumber,
+        ascending: false,
+        page: 2));
+  });
+
+  test('summary maps every status, with zero for any the server leaves out', () async {
+    final summary = await repo((req) async {
+      expect(req.url.toString(), 'http://api.test/api/vehicles/summary');
+      return json({'total': 3, 'byStatus': {'ACTIVE': 3, 'MAINTENANCE': 0}}, 200);
+    }).summary();
+
+    expect(summary.total, 3);
+    expect(summary.count(VehicleStatus.active), 3);
+    expect(summary.count(VehicleStatus.inactive), 0);
+  });
+
+  test('getById reads one vehicle; a 404 becomes VehicleNotFoundException', () async {
+    final found = await repo((req) async {
+      expect(req.url.path, '/api/vehicles/7');
+      return json(truckJson, 200);
+    }).getById(7);
+    expect(found.vehicleNumber, 'DHAKA METRO-GA-11-2345');
+
+    final missing = repo((_) async => json({'status': 404, 'detail': 'Vehicle 9 not found'}, 404));
+    await expectLater(missing.getById(9), throwsA(isA<VehicleNotFoundException>()));
   });
 
   test('create posts the contract body and returns the saved vehicle', () async {
@@ -141,7 +197,7 @@ void main() {
   test('404 shows the backend detail; non-JSON errors get a generic message', () async {
     await expectLater(repo((_) async => json({'detail': 'Vehicle 9 not found'}, 404)).delete(9),
         throwsA(isA<ApiException>().having((e) => e.message, 'message', 'Vehicle 9 not found')));
-    await expectLater(repo((_) async => http.Response('<html>Bad Gateway</html>', 502)).getAll(),
+    await expectLater(repo((_) async => http.Response('<html>Bad Gateway</html>', 502)).search(const VehicleQuery()),
         throwsA(isA<ApiException>().having((e) => e.message, 'message', contains('error 502'))));
   });
 
@@ -149,7 +205,7 @@ void main() {
     final r = repo((_) async => throw http.ClientException('XMLHttpRequest error'));
 
     await expectLater(
-        r.getAll(),
+        r.search(const VehicleQuery()),
         throwsA(isA<ApiException>()
             .having((e) => e.statusCode, 'statusCode', isNull)
             .having((e) => e.message, 'message', startsWith('Cannot reach the server'))));

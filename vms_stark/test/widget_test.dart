@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,6 +8,8 @@ import 'package:vms_stark/auth/auth_service.dart';
 import 'package:vms_stark/data/company_repository.dart';
 import 'package:vms_stark/data/vehicle_repository.dart';
 import 'package:vms_stark/models/vehicle.dart';
+import 'package:vms_stark/models/vehicle_query.dart';
+import 'package:vms_stark/widgets/stat_card.dart';
 
 import 'support/fake_auth_service.dart';
 import 'support/fake_company_repository.dart';
@@ -54,21 +58,74 @@ class _StaleRepository extends FakeVehicleRepository {
   Future<Vehicle> update(Vehicle vehicle) async => throw StaleVehicleException();
 }
 
-/// The company list fails to load the first time, then works.
+/// The company list fails to load while [failing] is true (the test switches it off before retrying).
 class _FlakyCompanies implements CompanyRepository {
-  var _calls = 0;
+  bool failing = true;
 
   @override
   Future<List<String>> getAll() async {
-    if (_calls++ == 0) throw const DataException('Cannot reach the server.');
+    if (failing) throw const DataException('Cannot reach the server.');
     return ['Stark Motors'];
   }
 }
 
+/// Answers searches only when the test says so, and in the order the test chooses (after [manual] is set).
+class _ManualRepository extends FakeVehicleRepository {
+  _ManualRepository();
+
+  bool manual = false;
+  final pending = <(VehicleQuery, Completer<VehiclePage>)>[];
+
+  @override
+  Future<VehiclePage> search(VehicleQuery query) {
+    if (!manual) return super.search(query);
+    final answer = Completer<VehiclePage>();
+    pending.add((query, answer));
+    return answer.future;
+  }
+}
+
+/// [n] vehicles FLEET-0001.. so paging has something to page through.
+List<Vehicle> _fleetOf(int n) => [
+      for (var i = 1; i <= n; i++)
+        Vehicle(
+            id: i,
+            vehicleNumber: 'FLEET-${i.toString().padLeft(4, '0')}',
+            company: 'Stark Motors',
+            type: VehicleType.car,
+            brand: 'Toyota',
+            model: 'Premio',
+            status: VehicleStatus.active,
+            version: 0),
+    ];
+
+VehiclePage _pageOfOne(String number) => VehiclePage(items: [
+      Vehicle(
+          id: 99,
+          vehicleNumber: number,
+          company: 'Stark Motors',
+          type: VehicleType.car,
+          brand: 'Toyota',
+          model: 'Premio',
+          status: VehicleStatus.active,
+          version: 0)
+    ], page: 0, size: 20, totalItems: 1, totalPages: 1);
+
+/// True when [upper] is drawn above [lower].
+bool _above(WidgetTester tester, String upper, String lower) =>
+    tester.getTopLeft(find.text(upper)).dy < tester.getTopLeft(find.text(lower)).dy;
+
+int _statValue(WidgetTester tester, String label) =>
+    tester.widget<StatCard>(find.byWidgetPredicate((w) => w is StatCard && w.label == label)).value;
+
 /// A repository whose every call fails, to test error states.
 class _FailingRepository implements VehicleRepository {
   @override
-  Future<List<Vehicle>> getAll() => Future.error(Exception('offline'));
+  Future<VehiclePage> search(VehicleQuery query) => Future.error(Exception('offline'));
+  @override
+  Future<VehicleSummary> summary() => Future.error(Exception('offline'));
+  @override
+  Future<Vehicle> getById(int id) => Future.error(Exception('offline'));
   @override
   Future<Vehicle> create(Vehicle vehicle) => Future.error(Exception('offline'));
   @override
@@ -189,9 +246,11 @@ void main() {
   });
 
   testWidgets('a failed company list can be retried', (tester) async {
-    await _pumpApp(tester, route: AppRoutes.newVehicle, companies: _FlakyCompanies());
+    final companies = _FlakyCompanies();
+    await _pumpApp(tester, route: AppRoutes.newVehicle, companies: companies);
 
     expect(find.textContaining('Could not load the company list'), findsOneWidget);
+    companies.failing = false; // the connection is back
     await tester.tap(find.widgetWithText(TextButton, 'Try again'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Could not load the company list'), findsNothing);
@@ -228,7 +287,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Could not delete DHAKA METRO-GA-11-2345. Vehicle 1 not found'), findsOneWidget);
-    expect(find.text('Showing 10 of 10 vehicles'), findsOneWidget);
+    expect(find.text('Showing 1–10 of 10 vehicles'), findsOneWidget);
   });
 
   testWidgets('list shows a retry option when loading fails', (tester) async {
@@ -290,13 +349,14 @@ void main() {
     await _pumpApp(tester, route: AppRoutes.vehicles);
 
     await tester.enterText(find.byType(TextField).first, 'zzz');
+    await tester.pump(const Duration(milliseconds: 350)); // search waits for a pause in typing
     await tester.pumpAndSettle();
     expect(find.text('No matching vehicles'), findsOneWidget);
     expect(find.textContaining('"zzz"'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Clear filters'));
     await tester.pumpAndSettle();
-    expect(find.text('Showing 10 of 10 vehicles'), findsOneWidget);
+    expect(find.text('Showing 1–10 of 10 vehicles'), findsOneWidget);
   });
 
   testWidgets('delete asks for confirmation, then removes the row', (tester) async {
@@ -309,6 +369,100 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
-    expect(find.text('Showing 9 of 9 vehicles'), findsOneWidget);
+    expect(find.text('Showing 1–9 of 9 vehicles'), findsOneWidget);
+  });
+
+  testWidgets('typing searches the server after a short pause, not on every key', (tester) async {
+    final repo = _ManualRepository();
+    await _pumpApp(tester, route: AppRoutes.vehicles, repository: repo);
+    repo.manual = true;
+
+    await tester.enterText(find.byType(TextField).first, 'premio');
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(repo.pending, isEmpty); // still within the pause
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(repo.pending.single.$1.text, 'premio');
+    expect(repo.pending.single.$1.page, 0);
+  });
+
+  testWidgets('a slow, older search response never replaces a newer one', (tester) async {
+    final repo = _ManualRepository();
+    await _pumpApp(tester, route: AppRoutes.vehicles, repository: repo);
+    repo.manual = true;
+
+    await tester.enterText(find.byType(TextField).first, 'a');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.enterText(find.byType(TextField).first, 'ab');
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(repo.pending, hasLength(2));
+
+    repo.pending[1].$2.complete(_pageOfOne('NEWER-0001')); // the answer to "ab" arrives first
+    await tester.pumpAndSettle();
+    repo.pending[0].$2.complete(_pageOfOne('OLDER-0001')); // then the late answer to "a"
+    await tester.pumpAndSettle();
+
+    expect(find.text('NEWER-0001'), findsOneWidget);
+    expect(find.text('OLDER-0001'), findsNothing);
+  });
+
+  testWidgets('next and previous page move through the list', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicles, repository: FakeVehicleRepository(seed: _fleetOf(25)));
+    expect(find.text('Showing 1–20 of 25 vehicles'), findsOneWidget);
+
+    await tester.ensureVisible(find.byTooltip('Next page'));
+    await tester.tap(find.byTooltip('Next page'));
+    await tester.pumpAndSettle();
+    expect(find.text('Showing 21–25 of 25 vehicles'), findsOneWidget);
+    expect(find.text('FLEET-0025'), findsOneWidget);
+
+    await tester.ensureVisible(find.byTooltip('Previous page'));
+    await tester.tap(find.byTooltip('Previous page'));
+    await tester.pumpAndSettle();
+    expect(find.text('Showing 1–20 of 25 vehicles'), findsOneWidget);
+  });
+
+  testWidgets('clicking a column header sorts by it and clicking again reverses', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicles);
+
+    await tester.ensureVisible(find.text('BRAND')); // the table scrolls sideways at this width
+    await tester.tap(find.text('BRAND'));
+    await tester.pumpAndSettle();
+    expect(_above(tester, 'DHAKA METRO-BA-11-0921', 'DHAKA METRO-GA-11-2345'), isTrue); // Ashok Leyland before Tata
+
+    await tester.ensureVisible(find.text('BRAND')); // the table scrolls sideways at this width
+    await tester.tap(find.text('BRAND'));
+    await tester.pumpAndSettle();
+    expect(_above(tester, 'DHAKA METRO-GA-11-2345', 'DHAKA METRO-BA-11-0921'), isTrue); // Tata before Ashok Leyland
+  });
+
+  testWidgets('deleting the only row on the last page steps back a page and refreshes the totals', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicles, repository: FakeVehicleRepository(seed: _fleetOf(21)));
+    expect(_statValue(tester, 'Total vehicles'), 21);
+
+    await tester.ensureVisible(find.byTooltip('Next page'));
+    await tester.tap(find.byTooltip('Next page'));
+    await tester.pumpAndSettle();
+    expect(find.text('Showing 21–21 of 21 vehicles'), findsOneWidget);
+
+    final deleteButton = find.widgetWithText(TextButton, 'Delete');
+    await tester.ensureVisible(deleteButton);
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Showing 1–20 of 20 vehicles'), findsOneWidget); // not an empty page 2
+    expect(_statValue(tester, 'Total vehicles'), 20);
+  });
+
+  testWidgets('the type filter narrows the list', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicles);
+
+    await tester.tap(find.widgetWithText(DropdownButtonFormField<VehicleType?>, 'Type'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Motorcycle').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Showing 1–1 of 1 vehicles'), findsOneWidget);
+    expect(find.text('SYLHET-HA-12-5508'), findsOneWidget);
   });
 }

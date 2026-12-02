@@ -76,13 +76,13 @@ class _VmsAppState extends State<VmsApp> {
     final Widget page = widget.auth.session == null
         ? login
         : switch (settings.name) {
-            AppRoutes.vehicles => VehicleListScreen(vehicles: vehicles),
+            AppRoutes.vehicles => VehicleListScreen(vehicles: vehicles, companies: widget.companies),
             AppRoutes.newVehicle => VehicleFormScreen(vehicles: vehicles, companies: widget.companies),
             // shortcut: edit needs the Vehicle passed in memory, so a browser refresh
             // on this URL falls back to the list; load by id from the API if that matters.
             AppRoutes.editVehicle when settings.arguments is Vehicle =>
               VehicleFormScreen(vehicles: vehicles, companies: widget.companies, vehicle: settings.arguments as Vehicle),
-            AppRoutes.editVehicle => VehicleListScreen(vehicles: vehicles),
+            AppRoutes.editVehicle => VehicleListScreen(vehicles: vehicles, companies: widget.companies),
             _ => login,
           };
     // No slide animation: feels more like a desktop web app.
