@@ -12,6 +12,7 @@ import 'package:vms_stark/data/api_client.dart';
 import 'package:vms_stark/data/api_vehicle_repository.dart';
 import 'package:vms_stark/data/vehicle_repository.dart';
 import 'package:vms_stark/models/vehicle.dart';
+import 'package:vms_stark/models/vehicle_query.dart';
 
 void main() {
   final env = Platform.environment;
@@ -28,7 +29,7 @@ void main() {
     final repo = ApiVehicleRepository(api);
 
     // Not signed in: vehicle operations are rejected.
-    await expectLater(repo.getAll(), throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 401)));
+    await expectLater(repo.search(const VehicleQuery()), throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 401)));
     // Wrong password: clear error.
     await expectLater(auth.signIn(env['VMS_LIVE_EMAIL']!, 'definitely-wrong'),
         throwsA(isA<InvalidCredentialsException>()));
@@ -37,21 +38,21 @@ void main() {
     if (phase == 'create') {
       final saved = await repo.create(const Vehicle(
           vehicleNumber: number, company: 'Stark Motors', type: VehicleType.van,
-          brand: 'Nissan', model: 'Urvan', status: VehicleStatus.available));
+          brand: 'Nissan', model: 'Urvan', status: VehicleStatus.active));
       expect(saved.id, isNotNull);
       return;
     }
 
-    final vehicle = (await repo.getAll()).firstWhere((v) => v.vehicleNumber == number);
+    final vehicle = (await repo.search(const VehicleQuery(text: number))).items.firstWhere((v) => v.vehicleNumber == number);
     final updated = await repo.update(Vehicle(
         id: vehicle.id, vehicleNumber: number, company: vehicle.company, type: vehicle.type,
-        brand: vehicle.brand, model: vehicle.model, status: VehicleStatus.maintenance));
+        brand: vehicle.brand, model: vehicle.model, status: VehicleStatus.maintenance, version: vehicle.version));
     expect(updated.status, VehicleStatus.maintenance);
     await expectLater(repo.create(vehicle), throwsA(isA<DuplicateVehicleNumberException>()));
     await repo.delete(vehicle.id!);
 
     // Signing out drops the token: the API rejects us again.
     await auth.signOut();
-    await expectLater(repo.getAll(), throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 401)));
+    await expectLater(repo.search(const VehicleQuery()), throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 401)));
   }, skip: baseUrl == null ? 'set VMS_LIVE_API (and VMS_LIVE_EMAIL/PASSWORD) to run against a real backend' : false);
 }

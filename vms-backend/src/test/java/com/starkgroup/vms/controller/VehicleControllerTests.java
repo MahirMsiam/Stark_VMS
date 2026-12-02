@@ -40,9 +40,14 @@ class VehicleControllerTests {
 	}
 
 	private static String json(String number, String status) {
+		return json(number, status, 0);
+	}
+
+	/** version = what the client last read; the server rejects an update whose version is no longer current. */
+	private static String json(String number, String status, int version) {
 		return """
 				{"vehicleNumber": "%s", "company": "Stark Logistics", "type": "TRUCK",
-				 "brand": "Tata", "model": "LPT 1613", "status": "%s"}""".formatted(number, status);
+				 "brand": "Tata", "model": "LPT 1613", "status": "%s", "version": %d}""".formatted(number, status, version);
 	}
 
 	private ResultActions send(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
@@ -51,7 +56,7 @@ class VehicleControllerTests {
 	}
 
 	private long createVehicle(String number) throws Exception {
-		String location = send(post("/api/vehicles"), json(number, "AVAILABLE"))
+		String location = send(post("/api/vehicles"), json(number, "ACTIVE"))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getHeader("Location");
 		return Long.parseLong(location.substring(location.lastIndexOf('/') + 1));
@@ -60,7 +65,7 @@ class VehicleControllerTests {
 	@Test
 	void fullCrudFlow() throws Exception {
 		// Create
-		send(post("/api/vehicles"), json(" dhaka metro-ga-11-2345 ", "AVAILABLE"))
+		send(post("/api/vehicles"), json(" dhaka metro-ga-11-2345 ", "ACTIVE"))
 				.andExpect(status().isCreated())
 				.andExpect(header().exists("Location"))
 				.andExpect(jsonPath("$.id").isNumber())
@@ -71,11 +76,11 @@ class VehicleControllerTests {
 		// Read list + one
 		mvc.perform(get("/api/vehicles"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(2)))
-				.andExpect(jsonPath("$[1].vehicleNumber").value("CHATTA-99"));
+				.andExpect(jsonPath("$.items", hasSize(2)))
+				.andExpect(jsonPath("$.items[1].vehicleNumber").value("CHATTA-99"));
 		mvc.perform(get("/api/vehicles/" + id))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.status").value("AVAILABLE"));
+				.andExpect(jsonPath("$.status").value("ACTIVE"));
 
 		// Update
 		send(put("/api/vehicles/" + id), json("CHATTA-99", "MAINTENANCE"))
@@ -92,11 +97,38 @@ class VehicleControllerTests {
 		createVehicle("KA-01-AB-1234");
 		long other = createVehicle("KA-02-CD-5678");
 
-		send(post("/api/vehicles"), json("ka-01-ab-1234", "AVAILABLE"))
+		send(post("/api/vehicles"), json("ka-01-ab-1234", "ACTIVE"))
 				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("DUPLICATE_VEHICLE_NUMBER"))
 				.andExpect(jsonPath("$.detail").value("Vehicle number KA-01-AB-1234 is already registered"));
-		send(put("/api/vehicles/" + other), json("KA-01-AB-1234", "AVAILABLE"))
+		send(put("/api/vehicles/" + other), json("KA-01-AB-1234", "ACTIVE"))
 				.andExpect(status().isConflict());
+	}
+
+	@Test
+	void staleVersionReturns409WithItsOwnCode() throws Exception {
+		long id = createVehicle("KA-05-EF-1111"); // version 0
+
+		send(put("/api/vehicles/" + id), json("KA-05-EF-1111", "MAINTENANCE", 0))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.version").value(1));
+		// A second editor still holds version 0: must be told, not silently overwrite.
+		send(put("/api/vehicles/" + id), json("KA-05-EF-1111", "INACTIVE", 0))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("STALE_VERSION"))
+				.andExpect(jsonPath("$.detail").value("Vehicle " + id + " was changed by someone else. Reload it and try again."));
+		mvc.perform(get("/api/vehicles/" + id)).andExpect(jsonPath("$.status").value("MAINTENANCE"));
+	}
+
+	@Test
+	void updateWithoutAVersionIsRejectedAsStale() throws Exception {
+		long id = createVehicle("KA-06-GH-2222");
+
+		send(put("/api/vehicles/" + id), """
+				{"vehicleNumber": "KA-06-GH-2222", "company": "Stark Logistics", "type": "TRUCK",
+				 "brand": "Tata", "model": "LPT 1613", "status": "INACTIVE"}""")
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("STALE_VERSION"));
 	}
 
 	@Test
@@ -111,18 +143,34 @@ class VehicleControllerTests {
 	}
 
 	@Test
+	void unknownCompanyIsRejectedOnCreateAndUpdate() throws Exception {
+		long id = createVehicle("KA-07-IJ-3333");
+		String bakery = """
+				{"vehicleNumber": "KA-08-KL-4444", "company": "Stark Bakery", "type": "TRUCK",
+				 "brand": "Tata", "model": "LPT 1613", "status": "ACTIVE", "version": 0}""";
+
+		send(post("/api/vehicles"), bakery)
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors.company").value("Choose one of the listed companies"));
+		send(put("/api/vehicles/" + id), bakery)
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors.company").value("Choose one of the listed companies"));
+		mvc.perform(get("/api/vehicles/" + id)).andExpect(jsonPath("$.company").value("Stark Logistics"));
+	}
+
+	@Test
 	void numberTooShortAfterNormalizingIs400AndNotStored() throws Exception {
-		send(post("/api/vehicles"), json("A  B", "AVAILABLE"))
+		send(post("/api/vehicles"), json("A  B", "ACTIVE"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.errors.vehicleNumber").value("Vehicle number must be 4-30 characters"));
-		mvc.perform(get("/api/vehicles")).andExpect(jsonPath("$", hasSize(0)));
+		mvc.perform(get("/api/vehicles")).andExpect(jsonPath("$.items", hasSize(0)));
 	}
 
 	@Test
 	void unknownTypeOrMalformedJsonIs400() throws Exception {
 		send(post("/api/vehicles"), json("KA-03", "PARKED"))
 				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.errors.status").value("Must be one of: AVAILABLE, IN_USE, MAINTENANCE, INACTIVE"));
+				.andExpect(jsonPath("$.errors.status").value("Must be one of: ACTIVE, MAINTENANCE, INACTIVE"));
 		send(post("/api/vehicles"), "{not json")
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.detail").value("Request body is not valid JSON"));
@@ -133,7 +181,7 @@ class VehicleControllerTests {
 		mvc.perform(get("/api/vehicles/999999"))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.detail").value("Vehicle 999999 not found"));
-		send(put("/api/vehicles/999999"), json("KA-04", "AVAILABLE")).andExpect(status().isNotFound());
+		send(put("/api/vehicles/999999"), json("KA-04", "ACTIVE")).andExpect(status().isNotFound());
 		mvc.perform(delete("/api/vehicles/999999")).andExpect(status().isNotFound());
 	}
 

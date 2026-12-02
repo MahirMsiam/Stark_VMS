@@ -1,8 +1,6 @@
 package com.starkgroup.vms.controller;
 
 import java.net.URI;
-import java.util.List;
-
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -14,8 +12,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.starkgroup.vms.dto.PageResponse;
 import com.starkgroup.vms.dto.VehicleRequest;
 import com.starkgroup.vms.dto.VehicleResponse;
+import com.starkgroup.vms.dto.VehicleSearch;
+import com.starkgroup.vms.dto.VehicleSummary;
 import com.starkgroup.vms.service.VehicleService;
 
 import jakarta.validation.Valid;
@@ -31,9 +32,16 @@ public class VehicleController {
 		this.service = service;
 	}
 
+	/** One page of vehicles: search (q), filters (status, type, company), sort, direction, page, size. See API.md. */
 	@GetMapping
-	public List<VehicleResponse> list() {
-		return service.findAll();
+	public PageResponse<VehicleResponse> list(@Valid VehicleSearch search) {
+		return service.search(search);
+	}
+
+	/** Fleet totals for the list header (not affected by search or filters). */
+	@GetMapping("/summary")
+	public VehicleSummary summary() {
+		return service.summary();
 	}
 
 	@GetMapping("/{id}")

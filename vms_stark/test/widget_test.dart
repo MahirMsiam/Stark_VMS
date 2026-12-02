@@ -1,32 +1,47 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:vms_stark/app.dart';
 import 'package:vms_stark/auth/auth_service.dart';
+import 'package:vms_stark/data/company_repository.dart';
 import 'package:vms_stark/data/vehicle_repository.dart';
 import 'package:vms_stark/models/vehicle.dart';
+import 'package:vms_stark/models/vehicle_query.dart';
+import 'package:vms_stark/widgets/stat_card.dart';
 
 import 'support/fake_auth_service.dart';
+import 'support/fake_company_repository.dart';
 import 'support/fake_vehicle_repository.dart';
 
 /// Each test gets its own fresh repository and auth, so tests never depend on each other.
 /// Signed in by default (most tests are about vehicle screens).
 Future<VehicleRepository> _pumpApp(WidgetTester tester,
     {String? route,
-    Object? arguments,
+    String? url,
     Size size = const Size(1400, 900),
     VehicleRepository? repository,
+    CompanyRepository? companies,
     AuthService? auth}) async {
   tester.view.physicalSize = size; // desktop-sized window by default
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+  if (url != null) {
+    // What a browser refresh does: the app starts on the path in the address bar.
+    tester.binding.platformDispatcher.defaultRouteNameTestValue = url;
+    addTearDown(tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
+  }
   final vehicles = repository ?? FakeVehicleRepository();
-  await tester.pumpWidget(VmsApp(auth: auth ?? FakeAuthService(signedIn: true), vehicles: vehicles));
+  await tester.pumpWidget(VmsApp(
+      auth: auth ?? FakeAuthService(signedIn: true),
+      vehicles: vehicles,
+      companies: companies ?? FakeCompanyRepository()));
   await tester.pumpAndSettle();
   if (route != null) {
     tester
         .state<NavigatorState>(find.byType(Navigator))
-        .pushReplacementNamed(route, arguments: arguments);
+        .pushReplacementNamed(route);
     await tester.pumpAndSettle();
   }
   return vehicles;
@@ -42,10 +57,80 @@ class _RejectingRepository extends FakeVehicleRepository {
   Future<void> delete(int id) async => throw DataException('Vehicle $id not found');
 }
 
+/// Saves fail because someone else changed the vehicle first.
+class _StaleRepository extends FakeVehicleRepository {
+  @override
+  Future<Vehicle> update(Vehicle vehicle) async => throw StaleVehicleException();
+}
+
+/// The company list fails to load while [failing] is true (the test switches it off before retrying).
+class _FlakyCompanies implements CompanyRepository {
+  bool failing = true;
+
+  @override
+  Future<List<String>> getAll() async {
+    if (failing) throw const DataException('Cannot reach the server.');
+    return ['Stark Motors'];
+  }
+}
+
+/// Answers searches only when the test says so, and in the order the test chooses (after [manual] is set).
+class _ManualRepository extends FakeVehicleRepository {
+  _ManualRepository();
+
+  bool manual = false;
+  final pending = <(VehicleQuery, Completer<VehiclePage>)>[];
+
+  @override
+  Future<VehiclePage> search(VehicleQuery query) {
+    if (!manual) return super.search(query);
+    final answer = Completer<VehiclePage>();
+    pending.add((query, answer));
+    return answer.future;
+  }
+}
+
+/// [n] vehicles FLEET-0001.. so paging has something to page through.
+List<Vehicle> _fleetOf(int n) => [
+      for (var i = 1; i <= n; i++)
+        Vehicle(
+            id: i,
+            vehicleNumber: 'FLEET-${i.toString().padLeft(4, '0')}',
+            company: 'Stark Motors',
+            type: VehicleType.car,
+            brand: 'Toyota',
+            model: 'Premio',
+            status: VehicleStatus.active,
+            version: 0),
+    ];
+
+VehiclePage _pageOfOne(String number) => VehiclePage(items: [
+      Vehicle(
+          id: 99,
+          vehicleNumber: number,
+          company: 'Stark Motors',
+          type: VehicleType.car,
+          brand: 'Toyota',
+          model: 'Premio',
+          status: VehicleStatus.active,
+          version: 0)
+    ], page: 0, size: 20, totalItems: 1, totalPages: 1);
+
+/// True when [upper] is drawn above [lower].
+bool _above(WidgetTester tester, String upper, String lower) =>
+    tester.getTopLeft(find.text(upper)).dy < tester.getTopLeft(find.text(lower)).dy;
+
+int _statValue(WidgetTester tester, String label) =>
+    tester.widget<StatCard>(find.byWidgetPredicate((w) => w is StatCard && w.label == label)).value;
+
 /// A repository whose every call fails, to test error states.
 class _FailingRepository implements VehicleRepository {
   @override
-  Future<List<Vehicle>> getAll() => Future.error(Exception('offline'));
+  Future<VehiclePage> search(VehicleQuery query) => Future.error(Exception('offline'));
+  @override
+  Future<VehicleSummary> summary() => Future.error(Exception('offline'));
+  @override
+  Future<Vehicle> getById(int id) => Future.error(Exception('offline'));
   @override
   Future<Vehicle> create(Vehicle vehicle) => Future.error(Exception('offline'));
   @override
@@ -83,6 +168,73 @@ void main() {
     expect(find.text('Incorrect email or password.'), findsOneWidget);
     expect(find.text('wrong-password'), findsNothing);
     expect(find.text('Sign in'), findsWidgets); // still on login
+  });
+
+  testWidgets('refreshing on a vehicle address opens that vehicle with nothing underneath', (tester) async {
+    await _pumpApp(tester, url: '/vehicles/3');
+
+    expect(find.text('CHATTA METRO-GA-14-1022'), findsWidgets); // vehicle 3's detail page
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsNothing);
+    // No login or list page was pushed underneath: back has nowhere to go.
+    expect(tester.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
+  });
+
+  testWidgets('the edit address loads the vehicle by id, with its current details', (tester) async {
+    await _pumpApp(tester, url: '/vehicles/2/edit');
+
+    expect(find.text('Edit Vehicle'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'DHAKA METRO-KHA-12-8890'), findsOneWidget);
+    expect(tester.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
+  });
+
+  testWidgets('an address for a vehicle that does not exist says so and leads back', (tester) async {
+    await _pumpApp(tester, url: '/vehicles/999');
+
+    expect(find.text('Vehicle not found'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Back to vehicles'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Showing'), findsOneWidget);
+  });
+
+  testWidgets('a signed-out visitor on a vehicle address gets the login page, not the vehicle', (tester) async {
+    await _pumpApp(tester, auth: FakeAuthService(), url: '/vehicles/3');
+
+    expect(find.text('CHATTA METRO-GA-14-1022'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+  });
+
+  testWidgets('a vehicle number in the list opens its detail page', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicles);
+
+    await tester.tap(find.widgetWithText(TextButton, 'DHAKA METRO-GA-11-2345'));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(OutlinedButton, 'Back to vehicles'), findsOneWidget);
+    expect(find.text('Tata'), findsOneWidget); // its brand, shown as a detail
+    expect(find.widgetWithText(FilledButton, 'Edit'), findsOneWidget);
+  });
+
+  testWidgets('saving an edit returns to the detail page showing the new values', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.editVehicle(1));
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Tata'), 'Tata Motors');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit Vehicle'), findsNothing);
+    expect(find.text('Tata Motors'), findsOneWidget);
+  });
+
+  testWidgets('deleting from the detail page returns to the list without that vehicle', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicle(1));
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Showing 1–9 of 9 vehicles'), findsOneWidget);
+    expect(find.text('DHAKA METRO-GA-11-2345'), findsNothing);
   });
 
   testWidgets('signed-out users cannot open vehicle pages', (tester) async {
@@ -125,7 +277,7 @@ void main() {
 
   testWidgets('duplicate number rejected by the repository shows on the field', (tester) async {
     final second = sampleVehicles[1]; // edit vehicle 2, try to take vehicle 1's number
-    await _pumpApp(tester, route: AppRoutes.editVehicle, arguments: second);
+    await _pumpApp(tester, route: AppRoutes.editVehicle(second.id!));
 
     // Typed in lower case with extra spaces: normalized before saving, still a duplicate.
     await tester.enterText(find.byType(TextFormField).first, ' dhaka metro-ga-11-2345 ');
@@ -142,7 +294,7 @@ void main() {
 
   testWidgets('backend validation messages appear under the matching field', (tester) async {
     await _pumpApp(tester,
-        repository: _RejectingRepository(), route: AppRoutes.editVehicle, arguments: sampleVehicles[0]);
+        repository: _RejectingRepository(), route: AppRoutes.editVehicle(1));
 
     await tester.tap(find.text('Save changes'));
     await tester.pumpAndSettle();
@@ -152,6 +304,47 @@ void main() {
     await tester.enterText(find.widgetWithText(TextFormField, 'Brand'), 'Tata Motors');
     await tester.pumpAndSettle();
     expect(find.text('Brand must be 40 characters or fewer'), findsNothing);
+  });
+
+  testWidgets('register form offers the companies the backend returns', (tester) async {
+    await _pumpApp(tester,
+        route: AppRoutes.newVehicle, companies: FakeCompanyRepository(names: ['Alpha Co', 'Beta Co']));
+
+    await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, 'Company'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha Co'), findsWidgets);
+    expect(find.text('Beta Co'), findsWidgets);
+    expect(find.text('Stark Motors'), findsNothing); // nothing is hard-coded in the app
+  });
+
+  testWidgets('a failed company list can be retried', (tester) async {
+    final companies = _FlakyCompanies();
+    await _pumpApp(tester, route: AppRoutes.newVehicle, companies: companies);
+
+    expect(find.textContaining('Could not load the company list'), findsOneWidget);
+    companies.failing = false; // the connection is back
+    await tester.tap(find.widgetWithText(TextButton, 'Try again'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not load the company list'), findsNothing);
+
+    await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, 'Company'));
+    await tester.pumpAndSettle();
+    expect(find.text('Stark Motors'), findsWidgets);
+  });
+
+  testWidgets('stale save keeps the form open and explains', (tester) async {
+    await _pumpApp(tester,
+        repository: _StaleRepository(), route: AppRoutes.editVehicle(1));
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Brand'), 'Tata Motors');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Someone else changed this vehicle'), findsOneWidget);
+    expect(find.textContaining('already registered'), findsNothing);
+    expect(find.text('Edit Vehicle'), findsOneWidget); // stayed on the form
+    expect(find.widgetWithText(TextFormField, 'Tata Motors'), findsOneWidget); // typed values kept
+    expect(find.text('Save changes'), findsOneWidget); // can retry: not stuck on "Saving…"
   });
 
   testWidgets('failed delete keeps the row and explains why', (tester) async {
@@ -166,7 +359,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Could not delete DHAKA METRO-GA-11-2345. Vehicle 1 not found'), findsOneWidget);
-    expect(find.text('Showing 10 of 10 vehicles'), findsOneWidget);
+    expect(find.text('Showing 1–10 of 10 vehicles'), findsOneWidget);
   });
 
   testWidgets('list shows a retry option when loading fails', (tester) async {
@@ -179,12 +372,14 @@ void main() {
   test('fake repository assigns ids and enforces unique numbers', () async {
     final repo = FakeVehicleRepository(seed: []);
     const draft = Vehicle(vehicleNumber: 'KA-01', company: 'Stark Motors', type: VehicleType.car,
-        brand: 'Toyota', model: 'Premio', status: VehicleStatus.available);
+        brand: 'Toyota', model: 'Premio', status: VehicleStatus.active);
 
     final saved = await repo.create(draft);
     expect(saved.id, 1);
     expect(() => repo.create(draft), throwsA(isA<DuplicateVehicleNumberException>()));
-    expect(await repo.update(saved), same(saved)); // keeping its own number is fine
+    final updated = await repo.update(saved); // keeping its own number is fine
+    expect(updated.version, saved.version! + 1);
+    await expectLater(repo.update(saved), throwsA(isA<StaleVehicleException>())); // saved is now out of date
   });
 
   testWidgets('cancel with unsaved changes asks before discarding', (tester) async {
@@ -226,13 +421,14 @@ void main() {
     await _pumpApp(tester, route: AppRoutes.vehicles);
 
     await tester.enterText(find.byType(TextField).first, 'zzz');
+    await tester.pump(const Duration(milliseconds: 350)); // search waits for a pause in typing
     await tester.pumpAndSettle();
     expect(find.text('No matching vehicles'), findsOneWidget);
     expect(find.textContaining('"zzz"'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Clear filters'));
     await tester.pumpAndSettle();
-    expect(find.text('Showing 10 of 10 vehicles'), findsOneWidget);
+    expect(find.text('Showing 1–10 of 10 vehicles'), findsOneWidget);
   });
 
   testWidgets('delete asks for confirmation, then removes the row', (tester) async {
@@ -245,6 +441,100 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
-    expect(find.text('Showing 9 of 9 vehicles'), findsOneWidget);
+    expect(find.text('Showing 1–9 of 9 vehicles'), findsOneWidget);
+  });
+
+  testWidgets('typing searches the server after a short pause, not on every key', (tester) async {
+    final repo = _ManualRepository();
+    await _pumpApp(tester, route: AppRoutes.vehicles, repository: repo);
+    repo.manual = true;
+
+    await tester.enterText(find.byType(TextField).first, 'premio');
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(repo.pending, isEmpty); // still within the pause
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(repo.pending.single.$1.text, 'premio');
+    expect(repo.pending.single.$1.page, 0);
+  });
+
+  testWidgets('a slow, older search response never replaces a newer one', (tester) async {
+    final repo = _ManualRepository();
+    await _pumpApp(tester, route: AppRoutes.vehicles, repository: repo);
+    repo.manual = true;
+
+    await tester.enterText(find.byType(TextField).first, 'a');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.enterText(find.byType(TextField).first, 'ab');
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(repo.pending, hasLength(2));
+
+    repo.pending[1].$2.complete(_pageOfOne('NEWER-0001')); // the answer to "ab" arrives first
+    await tester.pumpAndSettle();
+    repo.pending[0].$2.complete(_pageOfOne('OLDER-0001')); // then the late answer to "a"
+    await tester.pumpAndSettle();
+
+    expect(find.text('NEWER-0001'), findsOneWidget);
+    expect(find.text('OLDER-0001'), findsNothing);
+  });
+
+  testWidgets('next and previous page move through the list', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicles, repository: FakeVehicleRepository(seed: _fleetOf(25)));
+    expect(find.text('Showing 1–20 of 25 vehicles'), findsOneWidget);
+
+    await tester.ensureVisible(find.byTooltip('Next page'));
+    await tester.tap(find.byTooltip('Next page'));
+    await tester.pumpAndSettle();
+    expect(find.text('Showing 21–25 of 25 vehicles'), findsOneWidget);
+    expect(find.text('FLEET-0025'), findsOneWidget);
+
+    await tester.ensureVisible(find.byTooltip('Previous page'));
+    await tester.tap(find.byTooltip('Previous page'));
+    await tester.pumpAndSettle();
+    expect(find.text('Showing 1–20 of 25 vehicles'), findsOneWidget);
+  });
+
+  testWidgets('clicking a column header sorts by it and clicking again reverses', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicles);
+
+    await tester.ensureVisible(find.text('BRAND')); // the table scrolls sideways at this width
+    await tester.tap(find.text('BRAND'));
+    await tester.pumpAndSettle();
+    expect(_above(tester, 'DHAKA METRO-BA-11-0921', 'DHAKA METRO-GA-11-2345'), isTrue); // Ashok Leyland before Tata
+
+    await tester.ensureVisible(find.text('BRAND')); // the table scrolls sideways at this width
+    await tester.tap(find.text('BRAND'));
+    await tester.pumpAndSettle();
+    expect(_above(tester, 'DHAKA METRO-GA-11-2345', 'DHAKA METRO-BA-11-0921'), isTrue); // Tata before Ashok Leyland
+  });
+
+  testWidgets('deleting the only row on the last page steps back a page and refreshes the totals', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicles, repository: FakeVehicleRepository(seed: _fleetOf(21)));
+    expect(_statValue(tester, 'Total vehicles'), 21);
+
+    await tester.ensureVisible(find.byTooltip('Next page'));
+    await tester.tap(find.byTooltip('Next page'));
+    await tester.pumpAndSettle();
+    expect(find.text('Showing 21–21 of 21 vehicles'), findsOneWidget);
+
+    final deleteButton = find.widgetWithText(TextButton, 'Delete');
+    await tester.ensureVisible(deleteButton);
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Showing 1–20 of 20 vehicles'), findsOneWidget); // not an empty page 2
+    expect(_statValue(tester, 'Total vehicles'), 20);
+  });
+
+  testWidgets('the type filter narrows the list', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicles);
+
+    await tester.tap(find.widgetWithText(DropdownButtonFormField<VehicleType?>, 'Type'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Motorcycle').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Showing 1–1 of 1 vehicles'), findsOneWidget);
+    expect(find.text('SYLHET-HA-12-5508'), findsOneWidget);
   });
 }

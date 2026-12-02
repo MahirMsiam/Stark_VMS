@@ -10,6 +10,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -46,6 +47,10 @@ public class Vehicle {
 	@Column(nullable = false, length = 20)
 	private VehicleStatus status;
 
+	/** Optimistic lock: Hibernate adds "AND version = ?" to every UPDATE, so a concurrent change cannot be overwritten. */
+	@Version
+	private long version;
+
 	/** For JPA only. Application code uses {@link #create}, so a Vehicle is never half-built. */
 	protected Vehicle() {
 	}
@@ -76,4 +81,5 @@ public class Vehicle {
 	public String getBrand() { return brand; }
 	public String getModel() { return model; }
 	public VehicleStatus getStatus() { return status; }
+	public long getVersion() { return version; }
 }

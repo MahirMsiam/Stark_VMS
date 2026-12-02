@@ -72,9 +72,29 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, "You do not have permission to do this");
 	}
 
+	/** Same shape as a bean-validation failure, so the form shows it under the company field. */
+	@ExceptionHandler(UnknownCompanyException.class)
+	public ProblemDetail handleUnknownCompany(UnknownCompanyException ex) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Validation failed");
+		problem.setProperty("errors", Map.of("company", ex.getMessage()));
+		return problem;
+	}
+
+	/** Both 409s carry a "code" so a client can tell them apart without parsing the message. */
 	@ExceptionHandler(DuplicateVehicleNumberException.class)
 	public ProblemDetail handleDuplicate(DuplicateVehicleNumberException ex) {
-		return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+		return conflict(ex.getMessage(), "DUPLICATE_VEHICLE_NUMBER");
+	}
+
+	@ExceptionHandler(StaleVehicleException.class)
+	public ProblemDetail handleStale(StaleVehicleException ex) {
+		return conflict(ex.getMessage(), "STALE_VERSION");
+	}
+
+	private static ProblemDetail conflict(String detail, String code) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, detail);
+		problem.setProperty("code", code);
+		return problem;
 	}
 
 	/**
@@ -101,8 +121,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
 			HttpHeaders headers, HttpStatusCode status, WebRequest request) {
 		Map<String, String> errors = new LinkedHashMap<>();
-		ex.getBindingResult().getFieldErrors()
-				.forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+		// A value that could not even be converted (e.g. status=FLYING) gets a fixed message, never the converter's.
+		ex.getBindingResult().getFieldErrors().forEach(error -> errors.putIfAbsent(error.getField(),
+				error.isBindingFailure() ? "Invalid value" : error.getDefaultMessage()));
 
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, "Validation failed");
 		problem.setProperty("errors", errors);

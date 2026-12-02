@@ -7,13 +7,16 @@ import 'data_exception.dart';
 
 /// A failed API call. [message] is the backend's `detail` (ProblemDetail, see vms-backend/API.md).
 class ApiException extends DataException {
-  const ApiException(super.message, {this.statusCode, this.fieldErrors = const {}});
+  const ApiException(super.message, {this.statusCode, this.fieldErrors = const {}, this.code});
 
   /// Null when the server could not be reached at all.
   final int? statusCode;
 
   /// Per-field validation messages from a 400 response, e.g. {"type": "Type is required"}.
   final Map<String, String> fieldErrors;
+
+  /// Machine-readable reason from the backend (ProblemDetail `code`), e.g. STALE_VERSION. Null when not given.
+  final String? code;
 }
 
 /// Small reusable JSON-over-HTTP client. The only class in the app that knows about HTTP.
@@ -80,10 +83,12 @@ class ApiClient {
   /// Reads the backend's ProblemDetail JSON; falls back to a generic message.
   static ApiException _toException(http.Response response) {
     String? detail;
+    String? code;
     var fieldErrors = const <String, String>{};
     try {
       final json = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
       detail = json['detail'] as String?;
+      code = json['code'] as String?;
       final errors = json['errors'];
       if (errors is Map) {
         fieldErrors = errors.map((k, v) => MapEntry('$k', '$v'));
@@ -97,6 +102,6 @@ class ApiClient {
       (final String d, _) => d,
       _ => 'Something went wrong (error ${response.statusCode}). Please try again.',
     };
-    return ApiException(message, statusCode: response.statusCode, fieldErrors: fieldErrors);
+    return ApiException(message, statusCode: response.statusCode, fieldErrors: fieldErrors, code: code);
   }
 }

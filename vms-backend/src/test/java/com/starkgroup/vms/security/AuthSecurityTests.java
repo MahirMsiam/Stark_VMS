@@ -117,17 +117,24 @@ class AuthSecurityTests {
 	}
 
 	@Test
+	void companyListAndSummaryRequireAToken() throws Exception {
+		mvc.perform(get("/api/companies")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/vehicles/summary")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/vehicles?q=x&size=5")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
 	void vehicleOperationsWorkWithAValidToken() throws Exception {
 		String auth = "Bearer " + token();
 		mvc.perform(post("/api/vehicles").header(HttpHeaders.AUTHORIZATION, auth)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"vehicleNumber":"AUTH-0001","company":"Stark Motors","type":"CAR",
-						 "brand":"Toyota","model":"Premio","status":"AVAILABLE"}"""))
+						 "brand":"Toyota","model":"Premio","status":"ACTIVE"}"""))
 				.andExpect(status().isCreated());
 		mvc.perform(get("/api/vehicles").header(HttpHeaders.AUTHORIZATION, auth))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$[0].vehicleNumber").value("AUTH-0001"));
+				.andExpect(jsonPath("$.items[0].vehicleNumber").value("AUTH-0001"));
 	}
 
 	@Test
@@ -197,11 +204,14 @@ class AuthSecurityTests {
 		String auth = "Bearer " + body.replaceAll(".*\"accessToken\":\"([^\"]+)\".*", "$1");
 
 		mvc.perform(get("/api/vehicles").header(HttpHeaders.AUTHORIZATION, auth)).andExpect(status().isOk());
+		mvc.perform(get("/api/vehicles?q=premio&sort=brand").header(HttpHeaders.AUTHORIZATION, auth)).andExpect(status().isOk());
+		mvc.perform(get("/api/vehicles/summary").header(HttpHeaders.AUTHORIZATION, auth)).andExpect(status().isOk());
+		mvc.perform(get("/api/companies").header(HttpHeaders.AUTHORIZATION, auth)).andExpect(status().isOk());
 		mvc.perform(post("/api/vehicles").header(HttpHeaders.AUTHORIZATION, auth)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"vehicleNumber":"VIEW-0001","company":"Stark Motors","type":"CAR",
-						 "brand":"Toyota","model":"Premio","status":"AVAILABLE"}"""))
+						 "brand":"Toyota","model":"Premio","status":"ACTIVE"}"""))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.detail").value("You do not have permission to do this"));
 	}

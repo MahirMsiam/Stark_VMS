@@ -43,7 +43,7 @@ class MySqlMigrationTests {
 	@Test
 	void simultaneousDuplicateCreatesYieldExactlyOneVehicle() throws Exception {
 		VehicleRequest request = new VehicleRequest("RACE-0001", "Stark Motors", VehicleType.CAR, "Toyota",
-				"Premio", VehicleStatus.AVAILABLE);
+				"Premio", VehicleStatus.ACTIVE, null);
 		int callers = 4;
 		CountDownLatch start = new CountDownLatch(1);
 		ExecutorService pool = Executors.newFixedThreadPool(callers);
