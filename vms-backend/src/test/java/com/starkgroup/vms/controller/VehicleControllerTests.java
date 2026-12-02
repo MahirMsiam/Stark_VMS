@@ -51,7 +51,7 @@ class VehicleControllerTests {
 	}
 
 	private long createVehicle(String number) throws Exception {
-		String location = send(post("/api/vehicles"), json(number, "AVAILABLE"))
+		String location = send(post("/api/vehicles"), json(number, "ACTIVE"))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getHeader("Location");
 		return Long.parseLong(location.substring(location.lastIndexOf('/') + 1));
@@ -60,7 +60,7 @@ class VehicleControllerTests {
 	@Test
 	void fullCrudFlow() throws Exception {
 		// Create
-		send(post("/api/vehicles"), json(" dhaka metro-ga-11-2345 ", "AVAILABLE"))
+		send(post("/api/vehicles"), json(" dhaka metro-ga-11-2345 ", "ACTIVE"))
 				.andExpect(status().isCreated())
 				.andExpect(header().exists("Location"))
 				.andExpect(jsonPath("$.id").isNumber())
@@ -75,7 +75,7 @@ class VehicleControllerTests {
 				.andExpect(jsonPath("$[1].vehicleNumber").value("CHATTA-99"));
 		mvc.perform(get("/api/vehicles/" + id))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.status").value("AVAILABLE"));
+				.andExpect(jsonPath("$.status").value("ACTIVE"));
 
 		// Update
 		send(put("/api/vehicles/" + id), json("CHATTA-99", "MAINTENANCE"))
@@ -92,10 +92,10 @@ class VehicleControllerTests {
 		createVehicle("KA-01-AB-1234");
 		long other = createVehicle("KA-02-CD-5678");
 
-		send(post("/api/vehicles"), json("ka-01-ab-1234", "AVAILABLE"))
+		send(post("/api/vehicles"), json("ka-01-ab-1234", "ACTIVE"))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.detail").value("Vehicle number KA-01-AB-1234 is already registered"));
-		send(put("/api/vehicles/" + other), json("KA-01-AB-1234", "AVAILABLE"))
+		send(put("/api/vehicles/" + other), json("KA-01-AB-1234", "ACTIVE"))
 				.andExpect(status().isConflict());
 	}
 
@@ -112,7 +112,7 @@ class VehicleControllerTests {
 
 	@Test
 	void numberTooShortAfterNormalizingIs400AndNotStored() throws Exception {
-		send(post("/api/vehicles"), json("A  B", "AVAILABLE"))
+		send(post("/api/vehicles"), json("A  B", "ACTIVE"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.errors.vehicleNumber").value("Vehicle number must be 4-30 characters"));
 		mvc.perform(get("/api/vehicles")).andExpect(jsonPath("$", hasSize(0)));
@@ -122,7 +122,7 @@ class VehicleControllerTests {
 	void unknownTypeOrMalformedJsonIs400() throws Exception {
 		send(post("/api/vehicles"), json("KA-03", "PARKED"))
 				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.errors.status").value("Must be one of: AVAILABLE, IN_USE, MAINTENANCE, INACTIVE"));
+				.andExpect(jsonPath("$.errors.status").value("Must be one of: ACTIVE, MAINTENANCE, INACTIVE"));
 		send(post("/api/vehicles"), "{not json")
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.detail").value("Request body is not valid JSON"));
@@ -133,7 +133,7 @@ class VehicleControllerTests {
 		mvc.perform(get("/api/vehicles/999999"))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.detail").value("Vehicle 999999 not found"));
-		send(put("/api/vehicles/999999"), json("KA-04", "AVAILABLE")).andExpect(status().isNotFound());
+		send(put("/api/vehicles/999999"), json("KA-04", "ACTIVE")).andExpect(status().isNotFound());
 		mvc.perform(delete("/api/vehicles/999999")).andExpect(status().isNotFound());
 	}
 

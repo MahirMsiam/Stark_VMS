@@ -14,8 +14,7 @@ enum VehicleType {
 }
 
 enum VehicleStatus {
-  available('Available'),
-  inUse('In Use'),
+  active('Active'),
   maintenance('Maintenance'),
   inactive('Inactive');
 

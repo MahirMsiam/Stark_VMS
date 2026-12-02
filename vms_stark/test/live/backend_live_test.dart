@@ -37,7 +37,7 @@ void main() {
     if (phase == 'create') {
       final saved = await repo.create(const Vehicle(
           vehicleNumber: number, company: 'Stark Motors', type: VehicleType.van,
-          brand: 'Nissan', model: 'Urvan', status: VehicleStatus.available));
+          brand: 'Nissan', model: 'Urvan', status: VehicleStatus.active));
       expect(saved.id, isNotNull);
       return;
     }

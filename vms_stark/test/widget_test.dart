@@ -179,7 +179,7 @@ void main() {
   test('fake repository assigns ids and enforces unique numbers', () async {
     final repo = FakeVehicleRepository(seed: []);
     const draft = Vehicle(vehicleNumber: 'KA-01', company: 'Stark Motors', type: VehicleType.car,
-        brand: 'Toyota', model: 'Premio', status: VehicleStatus.available);
+        brand: 'Toyota', model: 'Premio', status: VehicleStatus.active);
 
     final saved = await repo.create(draft);
     expect(saved.id, 1);

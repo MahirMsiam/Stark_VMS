@@ -145,14 +145,14 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
             minItemWidth: 220,
             children: [
               StatCard(label: 'Total vehicles', value: all.length, icon: Icons.garage_outlined, color: AppTheme.navy),
-              for (final s in [VehicleStatus.available, VehicleStatus.inUse, VehicleStatus.maintenance])
+              for (final s in VehicleStatus.values)
                 StatCard(
                   label: s.label,
                   value: count(s),
                   icon: switch (s) {
-                    VehicleStatus.available => Icons.check_circle_outline,
-                    VehicleStatus.inUse => Icons.route_outlined,
-                    _ => Icons.build_outlined,
+                    VehicleStatus.active => Icons.check_circle_outline,
+                    VehicleStatus.maintenance => Icons.build_outlined,
+                    VehicleStatus.inactive => Icons.block_outlined,
                   },
                   color: StatusBadge.colorsFor(s).$2,
                 ),

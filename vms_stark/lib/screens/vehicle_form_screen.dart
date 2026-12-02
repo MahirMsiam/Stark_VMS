@@ -33,7 +33,7 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
   late final _model = TextEditingController(text: widget.vehicle?.model);
   late String? _company = widget.vehicle?.company;
   late VehicleType? _type = widget.vehicle?.type;
-  late VehicleStatus _status = widget.vehicle?.status ?? VehicleStatus.available;
+  late VehicleStatus _status = widget.vehicle?.status ?? VehicleStatus.active;
 
   /// Errors stay hidden until the first save attempt, then update as the user types.
   bool _submitted = false;

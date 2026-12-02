@@ -25,7 +25,7 @@ class VehicleRepositoryTests {
 
 	private static Vehicle vehicle(String number) {
 		return Vehicle.create(number, "Stark Motors", VehicleType.SUV, "Mitsubishi", "Pajero Sport",
-				VehicleStatus.IN_USE);
+				VehicleStatus.ACTIVE);
 	}
 
 	@Test
@@ -35,7 +35,7 @@ class VehicleRepositoryTests {
 		Vehicle found = repository.findById(id).orElseThrow();
 		assertThat(found.getVehicleNumber()).isEqualTo("DHAKA METRO-GHA-13-3310");
 		assertThat(found.getType()).isEqualTo(VehicleType.SUV);
-		assertThat(found.getStatus()).isEqualTo(VehicleStatus.IN_USE);
+		assertThat(found.getStatus()).isEqualTo(VehicleStatus.ACTIVE);
 		assertThat(repository.existsByVehicleNumber("DHAKA METRO-GHA-13-3310")).isTrue();
 		assertThat(repository.existsByVehicleNumberAndIdNot("DHAKA METRO-GHA-13-3310", id)).isFalse();
 	}

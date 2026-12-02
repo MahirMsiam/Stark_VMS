@@ -26,7 +26,7 @@ class VehicleRequestValidationTests {
 	@Test
 	void validRequestHasNoErrors() {
 		assertThat(errors(new VehicleRequest("KA-01-AB-1234", "Stark Motors", VehicleType.CAR, "Toyota",
-				"Premio", VehicleStatus.AVAILABLE))).isEmpty();
+				"Premio", VehicleStatus.ACTIVE))).isEmpty();
 	}
 
 	@Test
@@ -41,7 +41,7 @@ class VehicleRequestValidationTests {
 	void vehicleNumberLengthIsCheckedAfterNormalizing() {
 		// "A  B" is 4 characters as typed but "A B" (3) once spaces are collapsed: must be rejected.
 		VehicleRequest request = new VehicleRequest("A  B", "Stark Motors", VehicleType.CAR, "Toyota", "Premio",
-				VehicleStatus.AVAILABLE);
+				VehicleStatus.ACTIVE);
 		assertThat(request.vehicleNumber()).isEqualTo("A B");
 		// Any whitespace (tabs too) collapses to one space.
 		assertThat(new VehicleRequest(" ka-01\t\tab ", null, null, null, null, null).vehicleNumber())
@@ -52,7 +52,7 @@ class VehicleRequestValidationTests {
 	@Test
 	void vehicleNumberRejectsSymbols() {
 		assertThat(errors(new VehicleRequest("KA#01$", "Stark Motors", VehicleType.CAR, "Toyota", "Premio",
-				VehicleStatus.AVAILABLE)))
+				VehicleStatus.ACTIVE)))
 				.containsEntry("vehicleNumber", "Vehicle number may only contain letters, numbers, spaces and hyphens");
 	}
 }

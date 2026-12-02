@@ -30,11 +30,11 @@ class VehicleServiceTests {
 
 	private static VehicleRequest request(String number) {
 		return new VehicleRequest(number, "Stark Logistics", VehicleType.TRUCK, "Tata", "LPT 1613",
-				VehicleStatus.AVAILABLE);
+				VehicleStatus.ACTIVE);
 	}
 
 	private static Vehicle existing() {
-		return Vehicle.create("OLD-1", "Stark Motors", VehicleType.CAR, "Toyota", "Premio", VehicleStatus.AVAILABLE);
+		return Vehicle.create("OLD-1", "Stark Motors", VehicleType.CAR, "Toyota", "Premio", VehicleStatus.ACTIVE);
 	}
 
 	@Test

@@ -123,7 +123,7 @@ class AuthSecurityTests {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"vehicleNumber":"AUTH-0001","company":"Stark Motors","type":"CAR",
-						 "brand":"Toyota","model":"Premio","status":"AVAILABLE"}"""))
+						 "brand":"Toyota","model":"Premio","status":"ACTIVE"}"""))
 				.andExpect(status().isCreated());
 		mvc.perform(get("/api/vehicles").header(HttpHeaders.AUTHORIZATION, auth))
 				.andExpect(status().isOk())
@@ -201,7 +201,7 @@ class AuthSecurityTests {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"vehicleNumber":"VIEW-0001","company":"Stark Motors","type":"CAR",
-						 "brand":"Toyota","model":"Premio","status":"AVAILABLE"}"""))
+						 "brand":"Toyota","model":"Premio","status":"ACTIVE"}"""))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.detail").value("You do not have permission to do this"));
 	}

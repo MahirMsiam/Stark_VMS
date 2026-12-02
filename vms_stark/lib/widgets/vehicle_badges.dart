@@ -11,10 +11,8 @@ class StatusBadge extends StatelessWidget {
 
   /// (background, text, dot) colors per status.
   static (Color, Color, Color) colorsFor(VehicleStatus status) => switch (status) {
-        VehicleStatus.available =>
+        VehicleStatus.active =>
           (const Color(0xFFECFDF3), const Color(0xFF027A48), const Color(0xFF12B76A)),
-        VehicleStatus.inUse =>
-          (const Color(0xFFEFF8FF), const Color(0xFF175CD3), const Color(0xFF2E90FA)),
         VehicleStatus.maintenance =>
           (const Color(0xFFFFFAEB), const Color(0xFFB54708), const Color(0xFFF79009)),
         VehicleStatus.inactive =>

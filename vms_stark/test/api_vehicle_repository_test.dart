@@ -17,11 +17,11 @@ void main() {
     'type': 'TRUCK',
     'brand': 'Tata',
     'model': 'LPT 1613',
-    'status': 'IN_USE',
+    'status': 'ACTIVE',
   };
   const draft = Vehicle(
       vehicleNumber: 'DHAKA METRO-GA-11-2345', company: 'Stark Logistics', type: VehicleType.truck,
-      brand: 'Tata', model: 'LPT 1613', status: VehicleStatus.inUse);
+      brand: 'Tata', model: 'LPT 1613', status: VehicleStatus.active);
 
   ApiVehicleRepository repo(MockClientHandler handler) => ApiVehicleRepository(
       ApiClient(baseUrl: 'http://api.test/', httpClient: MockClient(handler)));
@@ -38,7 +38,7 @@ void main() {
 
     expect(vehicles.single.id, 7);
     expect(vehicles.single.type, VehicleType.truck);
-    expect(vehicles.single.status, VehicleStatus.inUse);
+    expect(vehicles.single.status, VehicleStatus.active);
   });
 
   test('create posts the contract body and returns the saved vehicle', () async {
@@ -50,7 +50,7 @@ void main() {
         'type': 'TRUCK',
         'brand': 'Tata',
         'model': 'LPT 1613',
-        'status': 'IN_USE',
+        'status': 'ACTIVE',
       });
       expect(req.headers['Content-Type'], startsWith('application/json'));
       return json(truckJson, 201);

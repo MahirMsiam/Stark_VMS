@@ -62,7 +62,7 @@ class ApiVehicleRepository implements VehicleRepository {
         status: _parse(VehicleStatus.values, json['status']),
       );
 
-  /// Dart `inUse` <-> API `IN_USE`.
+  /// Dart `inUse` <-> API `IN_USE` (camelCase to SNAKE_CASE).
   static String _apiName(Enum value) =>
       value.name.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]}').toUpperCase();
 
