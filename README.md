@@ -17,7 +17,8 @@ Browser (Flutter Web) ──HTTPS/JSON + Bearer token──▶ Spring Boot API �
 
 ## Features
 - Sign in with email and password; every vehicle operation requires a valid session.
-- Vehicle list with live search, status filters, summary cards, and loading / empty / error states.
+- Vehicle list searched, filtered (status, type, company), sorted and paged on the server, with fleet summary cards and loading / empty / error states.
+- A page for each vehicle (`/vehicles/{id}`) that survives a browser refresh; edits that would overwrite someone else's change are refused.
 - Register and edit vehicles: **Vehicle Number, Company, Type, Brand, Model, Status**.
 - Validation on both sides; server errors (e.g. duplicate number) are shown under the matching field.
 - Delete with confirmation; the UI changes only after the server confirms.
@@ -97,7 +98,9 @@ bodies and error cases: **[`vms-backend/API.md`](vms-backend/API.md)**.
 | Method | Path | Auth | Success | Errors |
 |---|---|---|---|---|
 | `POST` | `/api/auth/login` | public | `200` `{accessToken, tokenType, expiresAt, email}` | `400`, `401`, `429` |
-| `GET` | `/api/vehicles` | Bearer | `200` list of vehicles | `401` |
+| `GET` | `/api/vehicles` | Bearer | `200` one page of vehicles (`q`, `status`, `type`, `company`, `sort`, `direction`, `page`, `size`) | `400`, `401` |
+| `GET` | `/api/vehicles/summary` | Bearer | `200` totals per status | `401` |
+| `GET` | `/api/companies` | Bearer | `200` company names | `401` |
 | `GET` | `/api/vehicles/{id}` | Bearer | `200` vehicle | `401`, `404` |
 | `POST` | `/api/vehicles` | Bearer, ADMIN | `201` vehicle + `Location` header | `400`, `401`, `403`, `409` |
 | `PUT` | `/api/vehicles/{id}` | Bearer, ADMIN | `200` vehicle | `400`, `401`, `403`, `404`, `409` |
@@ -113,11 +116,13 @@ Vehicle JSON:
   "type": "TRUCK",
   "brand": "Tata",
   "model": "LPT 1613",
-  "status": "AVAILABLE"
+  "status": "ACTIVE",
+  "version": 0
 }
 ```
 - `type`: `CAR`, `SUV`, `VAN`, `MICROBUS`, `BUS`, `TRUCK`, `PICKUP`, `MOTORCYCLE`
-- `status`: `AVAILABLE`, `IN_USE`, `MAINTENANCE`, `INACTIVE`
+- `status`: `ACTIVE`, `MAINTENANCE`, `INACTIVE`
+- `company` must be one of `GET /api/companies`; `PUT` must send the `version` it last read (`409` `STALE_VERSION` otherwise). Details: [`vms-backend/API.md`](vms-backend/API.md).
 - `vehicleNumber` is unique, 4–30 characters, stored upper case with single spaces.
 
 Errors always use one shape:
@@ -155,6 +160,16 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9001/api/vehicles
   Settings → Branches → protect `main` requiring the [CI](.github/workflows/ci.yml) checks. Then a failed test or a
   critical security finding blocks the deploy (policy: [`SECURITY.md`](SECURITY.md)).
 
+- **Releasing the vehicle-list upgrade (migrations V4–V7, breaking API change):**
+  1. **Back up the production MySQL first** (provider snapshot/export). V4 merges `AVAILABLE` and `IN_USE` into `ACTIVE`
+     and **cannot be undone**; V6 adds a foreign key from `vehicles.company` to the new `companies` table.
+  2. Merge only with CI green. Flyway applies V4–V7 when the new backend starts. MySQL cannot roll back table changes, so if a
+     later step fails, the earlier ones stay applied and the old backend can no longer read the data: restore the backup
+     instead of retrying by hand.
+  3. The frontend and backend deploy separately, so for a few minutes the new app may call the old API (the list shows
+     "Could not load vehicles"; reloading fixes it once both are live). Rolling back the backend alone is **not** possible
+     after V4 has run, because the old code does not know `ACTIVE`: roll back by restoring the backup.
+
 **Frontend** (any static host, root directory `vms_stark`)
 ```bash
 flutter build web --release --dart-define=API_BASE_URL=https://<your-backend-url>
@@ -174,14 +189,14 @@ vms-backend/src/main/java/com/starkgroup/vms/
   controller/   REST endpoints (HTTP only)
   service/      business rules (duplicate Vehicle Number, login, tokens)
   repository/   Spring Data JPA
-  entity/       JPA entities (Vehicle, AppUser)
+  entity/       JPA entities (Vehicle, Company, AppUser)
   dto/          request/response records with validation
   exception/    global error handling (ProblemDetail)
   config/       security, CORS, first admin account
 vms_stark/lib/
-  screens/      login, vehicle list, register/edit form
+  screens/      login, vehicle list, vehicle detail, register/edit form
   widgets/      reusable UI (app shell, badges, banners, dialogs)
-  data/         VehicleRepository + API implementation, ApiClient (the only HTTP code)
+  data/         VehicleRepository and CompanyRepository + API implementations, ApiClient (the only HTTP code)
   auth/         AuthService, session handling
   models/ theme/
 ```

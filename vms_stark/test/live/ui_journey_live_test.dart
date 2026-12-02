@@ -48,7 +48,7 @@ void main() {
     switch (phase) {
       case 'register':
         await registerVehicle(tester, number);
-        await waitFor(tester, inList(number));
+        await findInList(tester, number); // saved vehicles land on the last page: search for it
         report(tester, 'after register');
 
         // Same plate again, typed differently: the backend must reject it, the form must say so.
@@ -59,17 +59,22 @@ void main() {
         print('UI duplicate message: "$number is already registered"');
 
       case 'update':
-        await waitFor(tester, inList(number));
+        await findInList(tester, number);
         await tap(tester, find.byTooltip('Edit $number'));
-        await waitFor(tester, find.text('Edit Vehicle'));
+        await waitFor(tester, find.text('Edit Vehicle')); // loaded by id from the API
         await tap(tester, find.widgetWithText(ChoiceChip, 'Maintenance'));
         await tester.enterText(find.widgetWithText(TextFormField, 'Model'), 'Urvan NV350');
         await tap(tester, find.text('Save changes'));
-        await waitFor(tester, inList('Urvan NV350')); // back on the list, re-read from the API
+        // Back on the vehicle's page (only it has this outlined button), re-read from the API.
+        await waitFor(tester, find.widgetWithText(OutlinedButton, 'Back to vehicles'));
+        expect(find.text('Urvan NV350'), findsOneWidget);
+        await tap(tester, find.widgetWithText(OutlinedButton, 'Back to vehicles'));
+        await findInList(tester, number);
+        expect(inList('Urvan NV350'), findsOneWidget);
         report(tester, 'after update');
 
       case 'delete':
-        await waitFor(tester, inList(number));
+        await findInList(tester, number);
         await tap(tester, find.byTooltip('Delete $number'));
         await tap(tester, find.widgetWithText(FilledButton, 'Delete')); // confirmation dialog
         await waitFor(tester, inList(number), present: false);
@@ -94,9 +99,16 @@ Future<void> registerVehicle(WidgetTester tester, String vehicleNumber) async {
   await tap(tester, find.widgetWithText(FilledButton, 'Register vehicle'));
 }
 
+/// Types [text] into the list's search box and waits for the server to answer with a matching row.
+Future<void> findInList(WidgetTester tester, String text) async {
+  await waitFor(tester, find.byType(TextField)); // the list may still be arriving after a page change
+  await tester.enterText(find.byType(TextField).first, text);
+  await waitFor(tester, inList(text));
+}
+
 /// Prints what the UI shows so it can be compared with the database.
 void report(WidgetTester tester, String step) {
-  final footer = find.textContaining(RegExp(r'^Showing \d+ of \d+ vehicles$'));
+  final footer = find.textContaining(RegExp(r'^Showing \d+–\d+ of \d+ vehicles$'));
   final rows = tester.widgetList<DataTable>(find.byType(DataTable)).expand((t) => t.rows).map((r) =>
       r.cells.take(6).map((c) => switch (c.child) {
             Text(:final data) => data,
