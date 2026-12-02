@@ -461,12 +461,19 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
                   color: WidgetStatePropertyAll(
                       i.isOdd ? AppTheme.background : Colors.white),
                   cells: [
-                    DataCell(Text(
-                      v.vehicleNumber,
-                      style: const TextStyle(
-                        color: AppTheme.navy,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.3,
+                    DataCell(Tooltip(
+                      message: 'Open ${v.vehicleNumber}',
+                      child: TextButton(
+                        onPressed: () => Navigator.pushReplacementNamed(context, AppRoutes.vehicle(v.id!)),
+                        style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
+                        child: Text(
+                          v.vehicleNumber,
+                          style: const TextStyle(
+                            color: AppTheme.navy,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
                       ),
                     )),
                     DataCell(StatusBadge(status: v.status)),
@@ -481,9 +488,8 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
                         Tooltip(
                           message: 'Edit ${v.vehicleNumber}',
                           child: TextButton.icon(
-                            onPressed: () => Navigator.pushReplacementNamed(
-                                context, AppRoutes.editVehicle,
-                                arguments: v),
+                            onPressed: () =>
+                                Navigator.pushReplacementNamed(context, AppRoutes.editVehicle(v.id!)),
                             icon: const Icon(Icons.edit_outlined, size: 18),
                             label: const Text('Edit'),
                           ),

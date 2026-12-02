@@ -19,7 +19,7 @@ import 'support/fake_vehicle_repository.dart';
 /// Signed in by default (most tests are about vehicle screens).
 Future<VehicleRepository> _pumpApp(WidgetTester tester,
     {String? route,
-    Object? arguments,
+    String? url,
     Size size = const Size(1400, 900),
     VehicleRepository? repository,
     CompanyRepository? companies,
@@ -27,6 +27,11 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
   tester.view.physicalSize = size; // desktop-sized window by default
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+  if (url != null) {
+    // What a browser refresh does: the app starts on the path in the address bar.
+    tester.binding.platformDispatcher.defaultRouteNameTestValue = url;
+    addTearDown(tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
+  }
   final vehicles = repository ?? FakeVehicleRepository();
   await tester.pumpWidget(VmsApp(
       auth: auth ?? FakeAuthService(signedIn: true),
@@ -36,7 +41,7 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
   if (route != null) {
     tester
         .state<NavigatorState>(find.byType(Navigator))
-        .pushReplacementNamed(route, arguments: arguments);
+        .pushReplacementNamed(route);
     await tester.pumpAndSettle();
   }
   return vehicles;
@@ -165,6 +170,73 @@ void main() {
     expect(find.text('Sign in'), findsWidgets); // still on login
   });
 
+  testWidgets('refreshing on a vehicle address opens that vehicle with nothing underneath', (tester) async {
+    await _pumpApp(tester, url: '/vehicles/3');
+
+    expect(find.text('CHATTA METRO-GA-14-1022'), findsWidgets); // vehicle 3's detail page
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsNothing);
+    // No login or list page was pushed underneath: back has nowhere to go.
+    expect(tester.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
+  });
+
+  testWidgets('the edit address loads the vehicle by id, with its current details', (tester) async {
+    await _pumpApp(tester, url: '/vehicles/2/edit');
+
+    expect(find.text('Edit Vehicle'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'DHAKA METRO-KHA-12-8890'), findsOneWidget);
+    expect(tester.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
+  });
+
+  testWidgets('an address for a vehicle that does not exist says so and leads back', (tester) async {
+    await _pumpApp(tester, url: '/vehicles/999');
+
+    expect(find.text('Vehicle not found'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Back to vehicles'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Showing'), findsOneWidget);
+  });
+
+  testWidgets('a signed-out visitor on a vehicle address gets the login page, not the vehicle', (tester) async {
+    await _pumpApp(tester, auth: FakeAuthService(), url: '/vehicles/3');
+
+    expect(find.text('CHATTA METRO-GA-14-1022'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+  });
+
+  testWidgets('a vehicle number in the list opens its detail page', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicles);
+
+    await tester.tap(find.widgetWithText(TextButton, 'DHAKA METRO-GA-11-2345'));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(OutlinedButton, 'Back to vehicles'), findsOneWidget);
+    expect(find.text('Tata'), findsOneWidget); // its brand, shown as a detail
+    expect(find.widgetWithText(FilledButton, 'Edit'), findsOneWidget);
+  });
+
+  testWidgets('saving an edit returns to the detail page showing the new values', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.editVehicle(1));
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Tata'), 'Tata Motors');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit Vehicle'), findsNothing);
+    expect(find.text('Tata Motors'), findsOneWidget);
+  });
+
+  testWidgets('deleting from the detail page returns to the list without that vehicle', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicle(1));
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Showing 1–9 of 9 vehicles'), findsOneWidget);
+    expect(find.text('DHAKA METRO-GA-11-2345'), findsNothing);
+  });
+
   testWidgets('signed-out users cannot open vehicle pages', (tester) async {
     await _pumpApp(tester, auth: FakeAuthService(), route: AppRoutes.vehicles);
 
@@ -205,7 +277,7 @@ void main() {
 
   testWidgets('duplicate number rejected by the repository shows on the field', (tester) async {
     final second = sampleVehicles[1]; // edit vehicle 2, try to take vehicle 1's number
-    await _pumpApp(tester, route: AppRoutes.editVehicle, arguments: second);
+    await _pumpApp(tester, route: AppRoutes.editVehicle(second.id!));
 
     // Typed in lower case with extra spaces: normalized before saving, still a duplicate.
     await tester.enterText(find.byType(TextFormField).first, ' dhaka metro-ga-11-2345 ');
@@ -222,7 +294,7 @@ void main() {
 
   testWidgets('backend validation messages appear under the matching field', (tester) async {
     await _pumpApp(tester,
-        repository: _RejectingRepository(), route: AppRoutes.editVehicle, arguments: sampleVehicles[0]);
+        repository: _RejectingRepository(), route: AppRoutes.editVehicle(1));
 
     await tester.tap(find.text('Save changes'));
     await tester.pumpAndSettle();
@@ -262,7 +334,7 @@ void main() {
 
   testWidgets('stale save keeps the form open and explains', (tester) async {
     await _pumpApp(tester,
-        repository: _StaleRepository(), route: AppRoutes.editVehicle, arguments: sampleVehicles[0]);
+        repository: _StaleRepository(), route: AppRoutes.editVehicle(1));
 
     await tester.enterText(find.widgetWithText(TextFormField, 'Brand'), 'Tata Motors');
     await tester.tap(find.text('Save changes'));

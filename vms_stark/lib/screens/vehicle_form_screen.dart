@@ -184,7 +184,9 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
     if (discard && mounted) _backToList();
   }
 
-  void _backToList() => Navigator.pushReplacementNamed(context, AppRoutes.vehicles);
+  /// Editing comes from the vehicle's page and returns there (it loads the saved values); registering returns to the list.
+  void _backToList() => Navigator.pushReplacementNamed(
+      context, _isEdit ? AppRoutes.vehicle(widget.vehicle!.id!) : AppRoutes.vehicles);
 
   // ---------- UI ----------
 
@@ -202,7 +204,7 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
               child: TextButton.icon(
                 onPressed: _cancel,
                 icon: const Icon(Icons.arrow_back, size: 18),
-                label: const Text('Back to vehicles'),
+                label: Text(_isEdit ? 'Back to ${widget.vehicle!.vehicleNumber}' : 'Back to vehicles'),
               ),
             ),
             const SizedBox(height: AppSpacing.sm),

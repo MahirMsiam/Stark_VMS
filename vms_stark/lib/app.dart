@@ -3,18 +3,28 @@ import 'package:material_ui/material_ui.dart';
 import 'auth/auth_service.dart';
 import 'data/company_repository.dart';
 import 'data/vehicle_repository.dart';
-import 'models/vehicle.dart';
 import 'screens/login_screen.dart';
+import 'screens/vehicle_detail_screen.dart';
 import 'screens/vehicle_form_screen.dart';
 import 'screens/vehicle_list_screen.dart';
 import 'theme/app_theme.dart';
+import 'widgets/vehicle_loader.dart';
 
 /// All route names live here so screens never hard-code strings.
 class AppRoutes {
   static const login = '/';
   static const vehicles = '/vehicles';
   static const newVehicle = '/vehicles/new';
-  static const editVehicle = '/vehicles/edit'; // expects a Vehicle argument
+
+  /// One vehicle's page and its edit form. Addresses, so a refresh or a pasted link opens the same page.
+  static String vehicle(int id) => '/vehicles/$id';
+  static String editVehicle(int id) => '/vehicles/$id/edit';
+
+  /// `/vehicles/12` -> (12, false); `/vehicles/12/edit` -> (12, true); anything else -> null.
+  static (int id, bool edit)? parseVehicle(String? name) {
+    final match = RegExp(r'^/vehicles/(\d{1,10})(/edit)?$').firstMatch(name ?? '');
+    return match == null ? null : (int.parse(match[1]!), match[2] != null);
+  }
 }
 
 class VmsApp extends StatefulWidget {
@@ -64,6 +74,9 @@ class _VmsAppState extends State<VmsApp> {
         theme: AppTheme.light,
         navigatorKey: _navigator,
         initialRoute: _signedIn ? AppRoutes.vehicles : AppRoutes.login,
+        // Only the page asked for. Flutter's default would also stack every parent address ("/", "/vehicles")
+        // underneath on a browser refresh, leaving the login or list page behind a vehicle page.
+        onGenerateInitialRoutes: (name) => [_onGenerateRoute(RouteSettings(name: name))],
         onGenerateRoute: _onGenerateRoute,
       ),
     );
@@ -78,12 +91,16 @@ class _VmsAppState extends State<VmsApp> {
         : switch (settings.name) {
             AppRoutes.vehicles => VehicleListScreen(vehicles: vehicles, companies: widget.companies),
             AppRoutes.newVehicle => VehicleFormScreen(vehicles: vehicles, companies: widget.companies),
-            // shortcut: edit needs the Vehicle passed in memory, so a browser refresh
-            // on this URL falls back to the list; load by id from the API if that matters.
-            AppRoutes.editVehicle when settings.arguments is Vehicle =>
-              VehicleFormScreen(vehicles: vehicles, companies: widget.companies, vehicle: settings.arguments as Vehicle),
-            AppRoutes.editVehicle => VehicleListScreen(vehicles: vehicles, companies: widget.companies),
-            _ => login,
+            _ => switch (AppRoutes.parseVehicle(settings.name)) {
+                (final id, true) => VehicleLoader(
+                    vehicles: vehicles,
+                    id: id,
+                    builder: (vehicle) =>
+                        VehicleFormScreen(vehicles: vehicles, companies: widget.companies, vehicle: vehicle),
+                  ),
+                (final id, false) => VehicleDetailScreen(vehicles: vehicles, id: id),
+                null => login,
+              },
           };
     // No slide animation: feels more like a desktop web app.
     return PageRouteBuilder(
