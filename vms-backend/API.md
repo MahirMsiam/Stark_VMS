@@ -4,6 +4,8 @@
 > `GET /api/vehicles` now returns a **page** (`{items, page, size, totalItems, totalPages}`), not an array;
 > status values are `ACTIVE` / `MAINTENANCE` / `INACTIVE` (`AVAILABLE` and `IN_USE` became `ACTIVE`: the migration cannot be undone);
 > every vehicle carries a `version`, and `PUT` must send the version it last read; `company` must be one of `GET /api/companies`.
+>
+> **Drivers release (additive, nothing existing breaks):** new `/api/drivers` and assignment endpoints, a `driver` field on vehicles, and new `409` refusals when deleting or deactivating a vehicle that has a driver or history (see *Drivers* and *Assigning drivers*).
 
 Base URL (local): `http://localhost:9001`
 All bodies are JSON (`Content-Type: application/json`). All vehicle endpoints require a bearer token (see Authentication).
@@ -68,7 +70,8 @@ Users live in the `users` table with BCrypt password hashes. The first admin is 
   "brand": "Tata",
   "model": "LPT 1613",
   "status": "ACTIVE",
-  "version": 0
+  "version": 0,
+  "driver": { "id": 4, "fullName": "Rahim Uddin" }
 }
 ```
 
@@ -82,6 +85,7 @@ Users live in the `users` table with BCrypt password hashes. The first admin is 
 | `model` | string | Required, max 40 characters. |
 | `status` | enum | Required. `ACTIVE`, `MAINTENANCE`, `INACTIVE` |
 | `version` | number | Response: the vehicle's edit counter (starts at 0, +1 on every update). Request: **required on `PUT`**, send the version you last read; ignored on `POST`. A version that is no longer current → `409` (`STALE_VERSION`): someone else saved first. |
+| `driver` | object or null | Response only: who drives the vehicle now (`id`, `fullName`; no personal details). Set and cleared only through the assignment endpoints, never by `POST`/`PUT` of a vehicle. |
 
 Request bodies (create and update) contain every field except `id`.
 
@@ -92,6 +96,14 @@ Request bodies (create and update) contain every field except `id`.
 | `GET` | `/api/vehicles` | `200` one page of vehicles (see *List parameters*) | `400`, `401` |
 | `GET` | `/api/vehicles/summary` | `200` fleet totals | `401` |
 | `GET` | `/api/companies` | `200` array of company names, sorted | `401` |
+| `GET` | `/api/drivers` | `200` one page of drivers (see *Drivers*) | `400`, `401` |
+| `GET` | `/api/drivers/{id}` | `200` driver | `401`, `404` |
+| `POST` | `/api/drivers` | `201` created driver + `Location` | `400`, `403`, `409` |
+| `PUT` | `/api/drivers/{id}` | `200` updated driver | `400`, `403`, `404`, `409` |
+| `DELETE` | `/api/drivers/{id}` | `204` | `403`, `404`, `409` |
+| `PUT` | `/api/vehicles/{id}/driver` | `200` the vehicle, with its new driver | `400`, `403`, `404`, `409` |
+| `DELETE` | `/api/vehicles/{id}/driver?vehicleVersion=` | `200` the vehicle, without a driver | `403`, `404`, `409` |
+| `GET` | `/api/vehicles/{id}/assignments` · `/api/drivers/{id}/assignments` | `200` one page of history, newest first | `400`, `401`, `404` |
 | `GET` | `/api/vehicles/{id}` | `200` vehicle | `404`, `400` (non-numeric id) |
 | `POST` | `/api/vehicles` | `201` created vehicle + `Location: /api/vehicles/{id}` header | `400`, `403`, `409` |
 | `PUT` | `/api/vehicles/{id}` | `200` updated vehicle | `400`, `403`, `404`, `409` |
@@ -125,6 +137,67 @@ Any signed-in user (ADMIN or VIEWER) may call the `GET` endpoints.
 { "total": 53, "byStatus": { "ACTIVE": 41, "MAINTENANCE": 9, "INACTIVE": 3 } }
 ```
 
+## Drivers
+
+```json
+{
+  "id": 4,
+  "fullName": "Rahim Uddin",
+  "phone": "+8801711123456",
+  "licenceNumber": "DK0123456",
+  "licenceExpiry": "2028-05-01",
+  "licenceStatus": "VALID",
+  "status": "ACTIVE",
+  "address": "House 1, Road 2, Dhaka",
+  "version": 0,
+  "currentVehicle": { "id": 3, "vehicleNumber": "DHAKA METRO-GA-11-2345" }
+}
+```
+
+| Field | Rules (request) |
+|---|---|
+| `fullName` | Required, 2-100 characters (extra spaces collapsed). |
+| `phone` | Required. Stored as an optional `+` then digits only (`" +880 1711-123456 "` → `"+8801711123456"`), 7-15 digits. |
+| `licenceNumber` | Required, **unique**. Stored upper case without spaces (`" dk 0123/45 "` → `"DK0123/45"`), 5-30 letters, digits, `/` or `-`. |
+| `licenceExpiry` | Required date `YYYY-MM-DD`, year 2000-2100. |
+| `status` | Required. `ACTIVE` or `INACTIVE`. |
+| `address` | Optional, max 200 characters. |
+| `version` | As on vehicles: required on `PUT`, ignored on `POST`; a stale one is `409 STALE_VERSION`. |
+| `licenceStatus` | Response only, computed daily: `VALID`, `EXPIRING_SOON` (30 days or fewer left; configurable `app.expiry.soon-days`) or `EXPIRED` (from the day **after** the expiry date). "Today" is the calendar day in `APP_TIME_ZONE` (default `Asia/Dhaka`), not UTC. |
+| `currentVehicle` | Response only: the vehicle they drive now, or null. |
+
+**Personal data.** An `ADMIN` gets `phone`, `licenceNumber` and `address` in full. Everyone else (`VIEWER`) gets `phone` and `licenceNumber`
+masked to the last four characters (`"•••• 3456"`) and **no** `address`. The role comes from the token, never from a parameter. A viewer's
+search matches names only (otherwise hidden licence numbers could be found by guessing), and the national ID is not stored at all.
+
+`GET /api/drivers?q=&status=&licence=&sort=&direction=&page=&size=` (all optional): `q` is a case-insensitive "contains" on the name
+(and, for admins, the licence number), `status` is `ACTIVE`/`INACTIVE`, `licence` is `VALID`/`EXPIRING_SOON`/`EXPIRED` (judged today in
+`APP_TIME_ZONE`), `sort` is `id` (default), `fullName`, `licenceExpiry` or `status`; `direction`, `page` (zero-based) and `size` (1-100,
+default 20) work as on vehicles. The answer is the same page shape, and bad parameters are `400` with a message per field.
+
+A driver who has ever been assigned cannot be deleted (`409 DRIVER_HAS_HISTORY`: set them `INACTIVE`), and an assigned driver cannot be set
+`INACTIVE` (`409 DRIVER_HAS_VEHICLE`: unassign first).
+
+## Assigning drivers
+
+`PUT /api/vehicles/{id}/driver` with `{ "driverId": 4, "vehicleVersion": 1 }` assigns a driver or **changes** the current one (the old
+assignment is closed in the history, never deleted). `DELETE /api/vehicles/{id}/driver?vehicleVersion=1` removes the driver. Both are
+`ADMIN` only, answer with the updated vehicle, and need the vehicle's current `version` (missing or old → `409 STALE_VERSION`).
+Assigning the driver a vehicle already has changes nothing.
+
+| `409` code | When |
+|---|---|
+| `VEHICLE_NOT_ASSIGNABLE` | The vehicle is not `ACTIVE`. |
+| `DRIVER_NOT_ASSIGNABLE` | The driver is `INACTIVE`, or their licence has expired (expiring soon is allowed). |
+| `DRIVER_ALREADY_ASSIGNED` | The driver already drives another vehicle (the message names it: unassign there first). Also returned when two requests race for one driver: the database allows only one. |
+| `VEHICLE_HAS_DRIVER` | A vehicle with a driver is being set `INACTIVE` (unassign first). `MAINTENANCE` keeps the driver. |
+| `VEHICLE_HAS_HISTORY` | Deleting a vehicle that has ever had a driver (set it `INACTIVE`). |
+
+History: `GET /api/vehicles/{id}/assignments` and `GET /api/drivers/{id}/assignments` (any signed-in user; `page`, `size` 1-100), newest first:
+`{ "id", "vehicleId", "vehicleNumber", "driverId", "driverName", "assignedAt", "endedAt", "assignedBy", "endedBy" }`. Times are UTC
+(`2026-12-03T06:00:00Z`); `endedAt` and `endedBy` are null for the current assignment; `assignedBy` is the admin's email. History is kept
+indefinitely (see `SECURITY.md`, risk R8).
+
 ## Errors
 
 Every error uses the same JSON shape (RFC 9457 ProblemDetail):
@@ -157,6 +230,7 @@ Validation failures add `errors`: one message per field, ready to show next to f
 | `404` | No vehicle with that id | `Vehicle 42 not found` |
 | `409` | `vehicleNumber` already used by another vehicle (case and extra spaces ignored). `code`: `DUPLICATE_VEHICLE_NUMBER` | `Vehicle number KA-01 is already registered` |
 | `409` | The vehicle was changed by someone else since you read it, or `version` was missing. `code`: `STALE_VERSION` | `Vehicle 3 was changed by someone else. Reload it and try again.` |
+| `409` | Any rule above for drivers and assignments. `code` says which: `DUPLICATE_LICENCE_NUMBER`, `STALE_VERSION`, `DRIVER_ALREADY_ASSIGNED`, `DRIVER_NOT_ASSIGNABLE`, `VEHICLE_NOT_ASSIGNABLE`, `VEHICLE_HAS_DRIVER`, `DRIVER_HAS_VEHICLE`, `VEHICLE_HAS_HISTORY`, `DRIVER_HAS_HISTORY` | `Rahim Uddin already drives vehicle KA-01. Unassign them there first.` |
 | `500` | Unexpected server error (details only in the server log) | `Something went wrong…` + `requestId` |
 
 Every response carries an `X-Request-Id` header (a caller may send its own: 1–64 letters, digits, hyphens).
@@ -184,8 +258,18 @@ curl -H "$AUTH" http://localhost:9001/api/vehicles/1
 curl -H "$AUTH" -X PUT http://localhost:9001/api/vehicles/1 -H "Content-Type: application/json" \
   -d '{"vehicleNumber":"DHAKA METRO-GA-11-2345","company":"Stark Logistics","type":"TRUCK","brand":"Tata","model":"LPT 1613","status":"MAINTENANCE","version":0}'
 
-# Delete
+# Delete (refused with 409 once the vehicle has had a driver)
 curl -i -H "$AUTH" -X DELETE http://localhost:9001/api/vehicles/1
+
+# Drivers
+curl -H "$AUTH" -X POST http://localhost:9001/api/drivers -H "Content-Type: application/json" \
+  -d '{"fullName":"Rahim Uddin","phone":"+8801711123456","licenceNumber":"DK0123456","licenceExpiry":"2028-05-01","status":"ACTIVE"}'
+curl -H "$AUTH" "http://localhost:9001/api/drivers?licence=EXPIRING_SOON&sort=licenceExpiry"
+
+# Assign driver 1 to vehicle 2 (vehicle version 0), then unassign (the new version is 1)
+curl -H "$AUTH" -X PUT http://localhost:9001/api/vehicles/2/driver -H "Content-Type: application/json" -d '{"driverId":1,"vehicleVersion":0}'
+curl -H "$AUTH" -X DELETE "http://localhost:9001/api/vehicles/2/driver?vehicleVersion=1"
+curl -H "$AUTH" http://localhost:9001/api/vehicles/2/assignments
 ```
 
 Windows PowerShell: use `curl.exe` (not the `curl` alias) or `Invoke-RestMethod`.
@@ -197,4 +281,5 @@ Set `CORS_ALLOWED_ORIGINS` (comma-separated) for production, e.g. the deployed F
 ## Not yet included
 - User management endpoints (accounts and roles are set in the database), token refresh/revocation
   (see the risk acceptance in [`SECURITY.md`](../SECURITY.md)).
+- Driver documents, maintenance records and dashboards (later phases), and a way to erase a driver's personal data (see `SECURITY.md`, R8).
 - Adding or renaming companies through the API (a company is added by a database migration; there is no company screen yet).

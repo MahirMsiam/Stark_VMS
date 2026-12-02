@@ -92,6 +92,8 @@ class _AssignmentHistoryState extends State<AssignmentHistory> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // The old rows stay while a newer answer loads; this thin bar says they may be out of date.
+        if (_loading) const LinearProgressIndicator(minHeight: 2),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: DataTable(

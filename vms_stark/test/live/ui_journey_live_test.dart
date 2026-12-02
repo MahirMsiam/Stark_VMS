@@ -2,6 +2,8 @@
 // Run one phase at a time and check the database in between:
 //   VMS_LIVE_API=http://localhost:9001 VMS_LIVE_EMAIL=... VMS_LIVE_PASSWORD=... VMS_LIVE_PHASE=register flutter test test/live/ui_journey_live_test.dart
 //   ... VMS_LIVE_PHASE=update ...   then   ... VMS_LIVE_PHASE=delete ...
+// Phase `driver` is separate and leaves data behind ON PURPOSE: a vehicle or driver that has been assigned has
+// history and can never be deleted. Run it only against a throwaway backend (e.g. the in-memory h2 profile).
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -86,6 +88,42 @@ void main() {
         await tap(tester, find.widgetWithText(FilledButton, 'Delete')); // confirmation dialog
         await waitFor(tester, inList(number), present: false);
         report(tester, 'after delete');
+
+      case 'driver':
+        // Two drivers and a vehicle, all through the real screens.
+        await registerDriver(tester, 'Live Driver One', '+880 1711-000001', 'LV-0001');
+        await registerDriver(tester, 'Live Driver Two', '01711000002', 'lv 0002');
+        await waitFor(tester, find.text('Live Driver Two'));
+        report(tester, 'after registering two drivers');
+
+        await tap(tester, find.text('Vehicles'));
+        await waitFor(tester, find.widgetWithText(FilledButton, 'Register vehicle'));
+        await registerVehicle(tester, 'LIVE-DRV-0001');
+        await findInList(tester, 'LIVE-DRV-0001');
+        await tap(tester, find.byTooltip('Open LIVE-DRV-0001'));
+        await waitFor(tester, find.text('No driver assigned'));
+
+        await chooseDriver(tester, 'Assign driver', 'Live Driver One');
+        await waitFor(tester, find.text('Current'));
+        expect(find.widgetWithText(FilledButton, 'Change driver'), findsOneWidget);
+
+        await chooseDriver(tester, 'Change driver', 'Live Driver Two');
+        await waitFor(tester, find.descendant(of: find.byType(DataTable), matching: find.text('Live Driver One')));
+        expect(find.text('Current'), findsOneWidget); // only the new assignment is open
+        report(tester, 'after changing the driver (history below the vehicle)');
+
+        // Unassign: confirm, then the vehicle has no driver but keeps its history.
+        await tap(tester, find.widgetWithText(OutlinedButton, 'Unassign'));
+        await tap(tester, find.widgetWithText(FilledButton, 'Unassign'));
+        await waitFor(tester, find.text('No driver assigned'));
+        await waitFor(tester, find.text('Current'), present: false); // the history reloads a moment later
+
+        // Deleting is now refused, with the server's reason.
+        await tap(tester, find.widgetWithText(OutlinedButton, 'Delete'));
+        await tap(tester, find.widgetWithText(FilledButton, 'Delete'));
+        await waitFor(tester, find.textContaining('has assignment history and cannot be deleted'));
+        // ignore: avoid_print
+        print('UI refused delete: vehicle with history stays');
     }
     api.close(); // drop the kept-alive connection (its idle timer would outlive the test)
     await tester.pump(const Duration(seconds: 10)); // let snackbars time out before the test ends
@@ -111,6 +149,27 @@ Future<void> findInList(WidgetTester tester, String text) async {
   await waitFor(tester, find.byType(TextField)); // the list may still be arriving after a page change
   await tester.enterText(find.byType(TextField).first, text);
   await waitFor(tester, inList(text));
+}
+
+/// Opens the Drivers section, fills the register form through the real widgets (picking a date) and saves.
+Future<void> registerDriver(WidgetTester tester, String name, String phone, String licence) async {
+  await tap(tester, find.text('Drivers'));
+  await waitFor(tester, find.widgetWithText(FilledButton, 'Register driver'));
+  await tap(tester, find.widgetWithText(FilledButton, 'Register driver'));
+  await waitFor(tester, find.text('Register Driver'));
+  await tester.enterText(find.widgetWithText(TextFormField, 'Full name'), name);
+  await tester.enterText(find.widgetWithText(TextFormField, 'Phone'), phone);
+  await tester.enterText(find.widgetWithText(TextFormField, 'Licence number'), licence);
+  await tap(tester, find.byTooltip('Choose licence expiry date'));
+  await tap(tester, find.text('OK')); // the date picker opens one year ahead
+  await tap(tester, find.widgetWithText(FilledButton, 'Register driver'));
+  await waitFor(tester, find.widgetWithText(FilledButton, 'Register driver')); // back on the list (its button)
+}
+
+/// On a vehicle's page: opens the driver dialog from [button] and picks [name].
+Future<void> chooseDriver(WidgetTester tester, String button, String name) async {
+  await tap(tester, find.widgetWithText(FilledButton, button));
+  await tap(tester, find.widgetWithText(ListTile, name));
 }
 
 /// Prints what the UI shows so it can be compared with the database.
