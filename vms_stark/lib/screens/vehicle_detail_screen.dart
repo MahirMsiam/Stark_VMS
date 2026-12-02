@@ -1,22 +1,35 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../data/assignment_repository.dart';
+import '../data/driver_repository.dart';
 import '../data/vehicle_repository.dart';
 import '../models/vehicle.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_shell.dart';
+import '../widgets/assign_driver_dialog.dart';
+import '../widgets/assignment_history.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/detail_field.dart';
 import '../widgets/page_header.dart';
+import '../widgets/record_loader.dart';
 import '../widgets/responsive_grid.dart';
 import '../widgets/vehicle_badges.dart';
-import '../widgets/record_loader.dart';
 
-/// One vehicle's page (`/vehicles/{id}`): its details, with Edit and Delete.
-/// Loads by id, so it works after a refresh. Documents, maintenance and the driver will get their own sections here.
+/// One vehicle's page (`/vehicles/{id}`): its details, its driver (assign, change, unassign) and the assignment
+/// history, with Edit and Delete. Loads by id, so it works after a refresh. Documents and maintenance get sections here.
 class VehicleDetailScreen extends StatelessWidget {
-  const VehicleDetailScreen({super.key, required this.vehicles, required this.id});
+  const VehicleDetailScreen({
+    super.key,
+    required this.vehicles,
+    required this.drivers,
+    required this.assignments,
+    required this.id,
+  });
 
   final VehicleRepository vehicles;
+  final DriverRepository drivers;
+  final AssignmentRepository assignments;
   final int id;
 
   @override
@@ -25,14 +38,22 @@ class VehicleDetailScreen extends StatelessWidget {
         noun: 'vehicle',
         backLabel: 'Back to vehicles',
         backRoute: AppRoutes.vehicles,
-        builder: (vehicle) => _VehicleDetail(vehicles: vehicles, vehicle: vehicle),
+        builder: (vehicle) =>
+            _VehicleDetail(vehicles: vehicles, drivers: drivers, assignments: assignments, vehicle: vehicle),
       );
 }
 
 class _VehicleDetail extends StatefulWidget {
-  const _VehicleDetail({required this.vehicles, required this.vehicle});
+  const _VehicleDetail({
+    required this.vehicles,
+    required this.drivers,
+    required this.assignments,
+    required this.vehicle,
+  });
 
   final VehicleRepository vehicles;
+  final DriverRepository drivers;
+  final AssignmentRepository assignments;
   final Vehicle vehicle;
 
   @override
@@ -40,12 +61,16 @@ class _VehicleDetail extends StatefulWidget {
 }
 
 class _VehicleDetailState extends State<_VehicleDetail> {
+  /// The vehicle as last read. An assignment answers with the new vehicle (new version), which replaces this.
+  late Vehicle _vehicle = widget.vehicle;
   bool _deleting = false;
+  bool _busy = false; // an assign or unassign request is in flight
+  int _historyVersion = 0; // bumped after every change so the history reloads
 
   void _backToList() => Navigator.pushReplacementNamed(context, AppRoutes.vehicles);
 
   Future<void> _confirmDelete() async {
-    final vehicle = widget.vehicle;
+    final vehicle = _vehicle;
     final confirmed = await confirmDestructive(
       context,
       title: 'Delete vehicle?',
@@ -66,9 +91,55 @@ class _VehicleDetailState extends State<_VehicleDetail> {
     if (mounted) _backToList();
   }
 
+  Future<void> _chooseDriver() async {
+    final chosen = await showAssignDriverDialog(context,
+        drivers: widget.drivers, currentDriverId: _vehicle.driver?.id, vehicleNumber: _vehicle.vehicleNumber);
+    if (chosen == null || !mounted) return;
+    await _change(
+      () => widget.assignments.assign(vehicleId: _vehicle.id!, driverId: chosen.id!, vehicleVersion: _vehicle.version),
+      done: '${chosen.fullName} now drives ${_vehicle.vehicleNumber}',
+      failed: 'Could not assign ${chosen.fullName}.',
+    );
+  }
+
+  Future<void> _unassign() async {
+    final driver = _vehicle.driver!;
+    final confirmed = await confirmDestructive(
+      context,
+      title: 'Unassign driver?',
+      message: '${driver.fullName} will no longer drive ${_vehicle.vehicleNumber}. The history is kept.',
+      confirmLabel: 'Unassign',
+    );
+    if (!confirmed || !mounted) return;
+    await _change(
+      () => widget.assignments.unassign(vehicleId: _vehicle.id!, vehicleVersion: _vehicle.version),
+      done: '${driver.fullName} unassigned from ${_vehicle.vehicleNumber}',
+      failed: 'Could not unassign ${driver.fullName}.',
+    );
+  }
+
+  /// Runs an assign or unassign and shows the result. On failure nothing on the page changes.
+  Future<void> _change(Future<Vehicle> Function() request, {required String done, required String failed}) async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      final updated = await request();
+      if (!mounted) return;
+      setState(() {
+        _vehicle = updated;
+        _historyVersion++;
+      });
+      messenger.showSnackBar(SnackBar(content: Text(done)));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$failed ${userMessage(e)}')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final v = widget.vehicle;
+    final v = _vehicle;
     return AppShell(
       selectedIndex: 0,
       child: Column(
@@ -109,38 +180,89 @@ class _VehicleDetailState extends State<_VehicleDetail> {
               child: ResponsiveGrid(
                 minItemWidth: 220,
                 children: [
-                  _Field(label: 'Status', child: StatusBadge(status: v.status)),
-                  _Field(label: 'Company', child: Text(v.company)),
-                  _Field(label: 'Type', child: VehicleTypeLabel(type: v.type)),
-                  _Field(label: 'Brand', child: Text(v.brand)),
-                  _Field(label: 'Model', child: Text(v.model)),
+                  DetailField(label: 'Status', child: StatusBadge(status: v.status)),
+                  DetailField(label: 'Company', child: Text(v.company)),
+                  DetailField(label: 'Type', child: VehicleTypeLabel(type: v.type)),
+                  DetailField(label: 'Brand', child: Text(v.brand)),
+                  DetailField(label: 'Model', child: Text(v.model)),
                 ],
               ),
             ),
           ),
+          const SizedBox(height: AppSpacing.lg),
+          _driverCard(v),
         ],
       ),
     );
   }
-}
 
-/// A small caption above a value.
-class _Field extends StatelessWidget {
-  const _Field({required this.label, required this.child});
-
-  final String label;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _driverCard(Vehicle v) {
     final text = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: text.bodySmall?.copyWith(color: AppTheme.slate)),
-        const SizedBox(height: AppSpacing.xs),
-        DefaultTextStyle.merge(style: text.titleSmall, child: child),
-      ],
+    final driver = v.driver;
+    final canAssign = v.status == VehicleStatus.active;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.md,
+              runSpacing: AppSpacing.sm,
+              children: [
+                Semantics(header: true, child: Text('Driver', style: text.titleMedium)),
+                if (driver == null)
+                  FilledButton.icon(
+                    onPressed: canAssign && !_busy ? _chooseDriver : null,
+                    icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+                    label: const Text('Assign driver'),
+                  )
+                else
+                  Wrap(spacing: AppSpacing.sm, children: [
+                    FilledButton.icon(
+                      onPressed: _busy ? null : _chooseDriver,
+                      icon: const Icon(Icons.swap_horiz, size: 18),
+                      label: const Text('Change driver'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _unassign,
+                      icon: const Icon(Icons.person_remove_outlined, size: 18),
+                      label: const Text('Unassign'),
+                    ),
+                  ]),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (driver == null) ...[
+              Text('No driver assigned', style: text.bodyLarge),
+              if (!canAssign)
+                Text('Only Active vehicles can have a driver. Set this vehicle to Active first.',
+                    style: text.bodyMedium?.copyWith(color: AppTheme.slate)),
+            ] else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Tooltip(
+                  message: 'Open ${driver.fullName}',
+                  child: TextButton(
+                    onPressed: () => Navigator.pushReplacementNamed(context, AppRoutes.driver(driver.id)),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    child: Text(driver.fullName, style: text.titleSmall?.copyWith(color: AppTheme.navy)),
+                  ),
+                ),
+              ),
+            const Divider(height: AppSpacing.xl),
+            Semantics(header: true, child: Text('Assignment history', style: text.titleSmall)),
+            const SizedBox(height: AppSpacing.sm),
+            AssignmentHistory(
+              load: (page) => widget.assignments.historyOfVehicle(v.id!, page: page),
+              showVehicle: false,
+              version: _historyVersion,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

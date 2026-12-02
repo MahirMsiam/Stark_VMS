@@ -65,6 +65,12 @@ class FakeDriverRepository implements DriverRepository {
         DriverSortField.status => a.status.name.compareTo(b.status.name),
       };
 
+  /// What an assignment does to a driver on the server: the vehicle they drive now (or none).
+  void setCurrentVehicle(int id, VehicleRef? vehicle) {
+    final index = _drivers.indexWhere((d) => d.id == id);
+    _drivers[index] = _drivers[index].copyWith(currentVehicle: () => vehicle);
+  }
+
   @override
   Future<Driver> getById(int id) async {
     final matches = _drivers.where((d) => d.id == id);

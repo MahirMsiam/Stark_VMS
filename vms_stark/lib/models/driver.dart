@@ -25,6 +25,14 @@ class VehicleRef {
   final String vehicleNumber;
 }
 
+/// A driver as shown inside other records (a vehicle's current driver). No personal details.
+class DriverRef {
+  const DriverRef({required this.id, required this.fullName});
+
+  final int id;
+  final String fullName;
+}
+
 class Driver {
   const Driver({
     this.id,
@@ -57,7 +65,8 @@ class Driver {
   final int? version;
   final VehicleRef? currentVehicle;
 
-  Driver copyWith({int? id, int? version}) => Driver(
+  /// [currentVehicle] is a getter so it can be set to null: `currentVehicle: () => null`.
+  Driver copyWith({int? id, int? version, VehicleRef? Function()? currentVehicle}) => Driver(
         id: id ?? this.id,
         fullName: fullName,
         phone: phone,
@@ -67,6 +76,6 @@ class Driver {
         status: status,
         address: address,
         version: version ?? this.version,
-        currentVehicle: currentVehicle,
+        currentVehicle: currentVehicle != null ? currentVehicle() : this.currentVehicle,
       );
 }

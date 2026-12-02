@@ -13,3 +13,14 @@ const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 
 
 /// For people: "1 May 2028".
 String formatDate(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year}';
+
+/// An instant from the API (ISO 8601 in UTC). Java may send more than microsecond digits; Dart reads only six.
+DateTime parseInstant(String s) =>
+    DateTime.parse(s.replaceFirstMapped(RegExp(r'(\.\d{6})\d+'), (m) => m[1]!));
+
+/// For people, in the viewer's own time zone: "3 Dec 2026, 12:05".
+String formatDateTime(DateTime instant) {
+  final t = instant.toLocal();
+  final minute = t.minute.toString().padLeft(2, '0');
+  return '${formatDate(t)}, ${t.hour.toString().padLeft(2, '0')}:$minute';
+}

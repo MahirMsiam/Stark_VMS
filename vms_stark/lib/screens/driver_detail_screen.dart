@@ -1,23 +1,27 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../data/assignment_repository.dart';
 import '../data/driver_repository.dart';
 import '../models/dates.dart';
 import '../models/driver.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_shell.dart';
+import '../widgets/assignment_history.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/detail_field.dart';
 import '../widgets/licence_badge.dart';
 import '../widgets/page_header.dart';
 import '../widgets/record_loader.dart';
 import '../widgets/responsive_grid.dart';
 
-/// One driver's page (`/drivers/{id}`): details with Edit and Delete. Loads by id, so it works after a refresh.
-/// The vehicle assignment and its history get their own section here.
+/// One driver's page (`/drivers/{id}`): details, the vehicle they drive now and their assignment history, with
+/// Edit and Delete. Loads by id, so it works after a refresh. Assigning is done from the vehicle's page.
 class DriverDetailScreen extends StatelessWidget {
-  const DriverDetailScreen({super.key, required this.drivers, required this.id});
+  const DriverDetailScreen({super.key, required this.drivers, required this.assignments, required this.id});
 
   final DriverRepository drivers;
+  final AssignmentRepository assignments;
   final int id;
 
   @override
@@ -27,14 +31,15 @@ class DriverDetailScreen extends StatelessWidget {
         backLabel: 'Back to drivers',
         backRoute: AppRoutes.drivers,
         selectedNav: 2,
-        builder: (driver) => _DriverDetail(drivers: drivers, driver: driver),
+        builder: (driver) => _DriverDetail(drivers: drivers, assignments: assignments, driver: driver),
       );
 }
 
 class _DriverDetail extends StatefulWidget {
-  const _DriverDetail({required this.drivers, required this.driver});
+  const _DriverDetail({required this.drivers, required this.assignments, required this.driver});
 
   final DriverRepository drivers;
+  final AssignmentRepository assignments;
   final Driver driver;
 
   @override
@@ -71,6 +76,8 @@ class _DriverDetailState extends State<_DriverDetail> {
   @override
   Widget build(BuildContext context) {
     final d = widget.driver;
+    final vehicle = d.currentVehicle;
+    final text = Theme.of(context).textTheme;
     return AppShell(
       selectedIndex: 2,
       child: Column(
@@ -111,41 +118,47 @@ class _DriverDetailState extends State<_DriverDetail> {
               child: ResponsiveGrid(
                 minItemWidth: 220,
                 children: [
-                  _Field(
+                  DetailField(
                       label: 'Licence',
                       child: d.licenceStatus == null ? const Text('—') : LicenceBadge(status: d.licenceStatus!)),
-                  _Field(label: 'Licence expires', child: Text(formatDate(d.licenceExpiry))),
-                  _Field(label: 'Status', child: Text(d.status.label)),
-                  _Field(label: 'Phone', child: Text(d.phone)),
-                  _Field(label: 'Licence number', child: Text(d.licenceNumber)),
-                  _Field(label: 'Address', child: Text(d.address ?? '—')),
+                  DetailField(label: 'Licence expires', child: Text(formatDate(d.licenceExpiry))),
+                  DetailField(label: 'Status', child: Text(d.status.label)),
+                  DetailField(label: 'Phone', child: Text(d.phone)),
+                  DetailField(label: 'Licence number', child: Text(d.licenceNumber)),
+                  DetailField(label: 'Address', child: Text(d.address ?? '—')),
+                  DetailField(
+                    label: 'Drives now',
+                    child: vehicle == null
+                        ? const Text('No vehicle')
+                        : TextButton(
+                            onPressed: () => Navigator.pushReplacementNamed(context, AppRoutes.vehicle(vehicle.id)),
+                            style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                            child: Text(vehicle.vehicleNumber, style: const TextStyle(color: AppTheme.navy)),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Semantics(header: true, child: Text('Assignment history', style: text.titleMedium)),
+                  const SizedBox(height: AppSpacing.sm),
+                  AssignmentHistory(
+                    load: (page) => widget.assignments.historyOfDriver(d.id!, page: page),
+                    showVehicle: true,
+                  ),
                 ],
               ),
             ),
           ),
         ],
       ),
-    );
-  }
-}
-
-/// A small caption above a value.
-class _Field extends StatelessWidget {
-  const _Field({required this.label, required this.child});
-
-  final String label;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: text.bodySmall?.copyWith(color: AppTheme.slate)),
-        const SizedBox(height: AppSpacing.xs),
-        DefaultTextStyle.merge(style: text.titleSmall, child: child),
-      ],
     );
   }
 }

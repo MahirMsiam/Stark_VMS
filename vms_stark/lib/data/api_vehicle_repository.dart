@@ -1,3 +1,4 @@
+import '../models/driver.dart';
 import '../models/vehicle.dart';
 import '../models/vehicle_query.dart';
 import 'api_client.dart';
@@ -27,7 +28,7 @@ class ApiVehicleRepository implements VehicleRepository {
     };
     final json = await _api.get('$_path?${Uri(queryParameters: params).query}') as Map<String, dynamic>;
     return VehiclePage(
-      items: (json['items'] as List<dynamic>).map((item) => _fromJson(item as Map<String, dynamic>)).toList(),
+      items: (json['items'] as List<dynamic>).map((item) => vehicleFromJson(item as Map<String, dynamic>)).toList(),
       page: json['page'] as int,
       size: json['size'] as int,
       totalItems: json['totalItems'] as int,
@@ -48,7 +49,7 @@ class ApiVehicleRepository implements VehicleRepository {
   @override
   Future<Vehicle> getById(int id) async {
     try {
-      return _fromJson(await _api.get('$_path/$id') as Map<String, dynamic>);
+      return vehicleFromJson(await _api.get('$_path/$id') as Map<String, dynamic>);
     } on ApiException catch (e) {
       if (e.statusCode == 404) throw const VehicleNotFoundException();
       rethrow;
@@ -57,11 +58,11 @@ class ApiVehicleRepository implements VehicleRepository {
 
   @override
   Future<Vehicle> create(Vehicle vehicle) => _mapSaveErrors(vehicle,
-      () async => _fromJson(await _api.post(_path, _toJson(vehicle)) as Map<String, dynamic>));
+      () async => vehicleFromJson(await _api.post(_path, _toJson(vehicle)) as Map<String, dynamic>));
 
   @override
   Future<Vehicle> update(Vehicle vehicle) => _mapSaveErrors(vehicle,
-      () async => _fromJson(await _api.put('$_path/${vehicle.id}', _toJson(vehicle)) as Map<String, dynamic>));
+      () async => vehicleFromJson(await _api.put('$_path/${vehicle.id}', _toJson(vehicle)) as Map<String, dynamic>));
 
   @override
   Future<void> delete(int id) => _api.delete('$_path/$id');
@@ -95,7 +96,8 @@ class ApiVehicleRepository implements VehicleRepository {
         if (v.version != null) 'version': v.version,
       };
 
-  static Vehicle _fromJson(Map<String, dynamic> json) => Vehicle(
+  /// Also used by the assignment repository: assigning answers with the vehicle.
+  static Vehicle vehicleFromJson(Map<String, dynamic> json) => Vehicle(
         id: json['id'] as int,
         vehicleNumber: json['vehicleNumber'] as String,
         company: json['company'] as String,
@@ -104,5 +106,10 @@ class ApiVehicleRepository implements VehicleRepository {
         model: json['model'] as String,
         status: parseEnum(VehicleStatus.values, json['status']),
         version: json['version'] as int,
+        driver: _driverFrom(json['driver']),
       );
+
+  static DriverRef? _driverFrom(Object? json) => json == null
+      ? null
+      : DriverRef(id: (json as Map<String, dynamic>)['id'] as int, fullName: json['fullName'] as String);
 }

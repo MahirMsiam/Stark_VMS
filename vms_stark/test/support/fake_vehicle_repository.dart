@@ -1,4 +1,5 @@
 import 'package:vms_stark/data/vehicle_repository.dart';
+import 'package:vms_stark/models/driver.dart';
 import 'package:vms_stark/models/vehicle.dart';
 import 'package:vms_stark/models/vehicle_query.dart';
 
@@ -53,6 +54,13 @@ class FakeVehicleRepository implements VehicleRepository {
         total: _vehicles.length,
         byStatus: {for (final s in VehicleStatus.values) s: _vehicles.where((v) => v.status == s).length},
       );
+
+  /// What an assignment does to a vehicle on the server: sets or clears its driver and bumps its version.
+  Vehicle setDriver(int id, DriverRef? driver) {
+    final index = _vehicles.indexWhere((v) => v.id == id);
+    final current = _vehicles[index];
+    return _vehicles[index] = current.copyWith(version: current.version! + 1, driver: () => driver);
+  }
 
   @override
   Future<Vehicle> getById(int id) async {

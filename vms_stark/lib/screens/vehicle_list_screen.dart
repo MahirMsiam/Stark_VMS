@@ -402,6 +402,7 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
                   label: Text(heading),
                   onSort: (_, ascending) => _sortBy(_sortFields[i], ascending),
                 ),
+              const DataColumn(label: Text('DRIVER')),
               const DataColumn(label: Text('ACTIONS')),
             ],
             rows: [
@@ -431,6 +432,7 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
                     DataCell(VehicleTypeLabel(type: v.type)),
                     DataCell(Text(v.brand)),
                     DataCell(Text(v.model)),
+                    DataCell(Text(v.driver?.fullName ?? '—')),
                     DataCell(Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
