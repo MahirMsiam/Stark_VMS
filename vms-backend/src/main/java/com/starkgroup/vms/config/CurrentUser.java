@@ -9,6 +9,12 @@ public final class CurrentUser {
 	private CurrentUser() {
 	}
 
+	/** The signed-in user's email (the token's subject), for audit trails. "anonymous" when there is none. */
+	public static String name() {
+		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+		return auth == null ? "anonymous" : auth.getName();
+	}
+
 	/** Fails securely: with no authentication at all, the caller is not an admin. */
 	public static boolean isAdmin() {
 		Authentication auth = SecurityContextHolder.getContext().getAuthentication();

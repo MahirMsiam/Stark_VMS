@@ -13,10 +13,11 @@ public record VehicleResponse(
 		String brand,
 		String model,
 		VehicleStatus status,
-		long version) {
+		long version,
+		DriverRef driver) {
 
 	public static VehicleResponse from(Vehicle v) {
 		return new VehicleResponse(v.getId(), v.getVehicleNumber(), v.getCompany(), v.getType(),
-				v.getBrand(), v.getModel(), v.getStatus(), v.getVersion());
+				v.getBrand(), v.getModel(), v.getStatus(), v.getVersion(), DriverRef.of(v.getDriver()));
 	}
 }

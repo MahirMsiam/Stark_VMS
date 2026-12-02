@@ -268,6 +268,39 @@ class AuthSecurityTests {
 	}
 
 	@Test
+	void assignmentEndpointsRequireAToken() throws Exception {
+		mvc.perform(put("/api/vehicles/1/driver").contentType(MediaType.APPLICATION_JSON).content("{\"driverId\":1,\"vehicleVersion\":0}"))
+				.andExpect(status().isUnauthorized());
+		mvc.perform(delete("/api/vehicles/1/driver").param("vehicleVersion", "0")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/vehicles/1/assignments")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/drivers/1/assignments")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void viewerCanReadAssignmentHistoryButCannotAssignOrUnassign() throws Exception {
+		String admin = "Bearer " + token();
+		String vehicle = mvc.perform(post("/api/vehicles").header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"vehicleNumber":"VIEW-0002","company":"Stark Motors","type":"CAR","brand":"Toyota","model":"Premio","status":"ACTIVE"}"""))
+				.andReturn().getResponse().getHeader("Location");
+		String driver = mvc.perform(post("/api/drivers").header(HttpHeaders.AUTHORIZATION, admin)
+				.contentType(MediaType.APPLICATION_JSON).content(DRIVER_BODY)).andReturn().getResponse().getHeader("Location");
+		users.save(AppUser.create("viewer@test.local", passwordEncoder.encode(PASSWORD), Role.VIEWER));
+		String body = login("viewer@test.local", PASSWORD).andReturn().getResponse().getContentAsString();
+		String viewer = "Bearer " + body.replaceAll(".*\"accessToken\":\"([^\"]+)\".*", "$1");
+		String driverId = driver.substring(driver.lastIndexOf('/') + 1);
+
+		mvc.perform(put(vehicle + "/driver").header(HttpHeaders.AUTHORIZATION, viewer).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"driverId\":" + driverId + ",\"vehicleVersion\":0}")).andExpect(status().isForbidden());
+		mvc.perform(delete(vehicle + "/driver").header(HttpHeaders.AUTHORIZATION, viewer).param("vehicleVersion", "0"))
+				.andExpect(status().isForbidden());
+		mvc.perform(get(vehicle + "/assignments").header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isOk());
+		mvc.perform(get(driver + "/assignments").header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isOk());
+		// Nothing a viewer tried changed anything.
+		mvc.perform(get(vehicle).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(jsonPath("$.driver").doesNotExist());
+	}
+
+	@Test
 	void responsesCarrySecurityHeaders() throws Exception {
 		mvc.perform(get("/api/vehicles").header(HttpHeaders.AUTHORIZATION, "Bearer " + token()).secure(true))
 				.andExpect(status().isOk())

@@ -8,7 +8,10 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
@@ -47,6 +50,11 @@ public class Vehicle {
 	@Column(nullable = false, length = 20)
 	private VehicleStatus status;
 
+	/** Who drives this vehicle now (unique: one vehicle per driver). The history lives in VehicleAssignment. */
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "driver_id")
+	private Driver driver;
+
 	/** Optimistic lock: Hibernate adds "AND version = ?" to every UPDATE, so a concurrent change cannot be overwritten. */
 	@Version
 	private long version;
@@ -82,4 +90,12 @@ public class Vehicle {
 	public String getModel() { return model; }
 	public VehicleStatus getStatus() { return status; }
 	public long getVersion() { return version; }
+	public Driver getDriver() { return driver; }
+
+	/**
+	 * Only AssignmentService calls these two: the history log must change in the same transaction, or the log and the
+	 * current driver would disagree.
+	 */
+	public void assignDriver(Driver driver) { this.driver = Objects.requireNonNull(driver, "driver"); }
+	public void removeDriver() { this.driver = null; }
 }
