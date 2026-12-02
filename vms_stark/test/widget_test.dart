@@ -6,13 +6,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:vms_stark/app.dart';
 import 'package:vms_stark/auth/auth_service.dart';
 import 'package:vms_stark/data/company_repository.dart';
+import 'package:vms_stark/data/driver_repository.dart';
 import 'package:vms_stark/data/vehicle_repository.dart';
 import 'package:vms_stark/models/vehicle.dart';
 import 'package:vms_stark/models/vehicle_query.dart';
+import 'package:vms_stark/widgets/licence_badge.dart';
 import 'package:vms_stark/widgets/stat_card.dart';
 
 import 'support/fake_auth_service.dart';
 import 'support/fake_company_repository.dart';
+import 'support/fake_driver_repository.dart';
 import 'support/fake_vehicle_repository.dart';
 
 /// Each test gets its own fresh repository and auth, so tests never depend on each other.
@@ -23,6 +26,7 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
     Size size = const Size(1400, 900),
     VehicleRepository? repository,
     CompanyRepository? companies,
+    DriverRepository? drivers,
     AuthService? auth}) async {
   tester.view.physicalSize = size; // desktop-sized window by default
   tester.view.devicePixelRatio = 1;
@@ -36,7 +40,8 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
   await tester.pumpWidget(VmsApp(
       auth: auth ?? FakeAuthService(signedIn: true),
       vehicles: vehicles,
-      companies: companies ?? FakeCompanyRepository()));
+      companies: companies ?? FakeCompanyRepository(),
+      drivers: drivers ?? FakeDriverRepository()));
   await tester.pumpAndSettle();
   if (route != null) {
     tester
@@ -536,5 +541,121 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Showing 1–1 of 1 vehicles'), findsOneWidget);
     expect(find.text('SYLHET-HA-12-5508'), findsOneWidget);
+  });
+
+  // ---------------- Drivers ----------------
+
+  testWidgets('the drivers list shows licence status as text, not colour alone', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.drivers);
+
+    Finder badge(String text) => find.descendant(of: find.byType(LicenceBadge), matching: find.text(text));
+    expect(badge('Expired'), findsOneWidget);
+    expect(badge('Expiring soon'), findsOneWidget);
+    expect(badge('Valid'), findsNWidgets(2));
+    expect(find.text('Rahim Uddin'), findsOneWidget);
+  });
+
+  testWidgets('the licence filter narrows the drivers list', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.drivers);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Expired'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rahim Uddin'), findsOneWidget);
+    expect(find.text('Karim Mia'), findsNothing);
+  });
+
+  testWidgets('the sidebar opens the drivers list', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicles);
+
+    await tester.tap(find.text('Drivers'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rahim Uddin'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Register driver'), findsOneWidget);
+  });
+
+  testWidgets('register driver validates, takes a picked date, and saves', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.newDriver);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Register driver'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter the full name'), findsOneWidget);
+    expect(find.text('Enter the phone number'), findsOneWidget);
+    expect(find.text('Enter the licence number'), findsOneWidget);
+    expect(find.text('Choose the licence expiry date'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Full name'), 'Nasima Akter');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Phone'), '+880 1711-999888');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Licence number'), 'dk 7777');
+    await tester.tap(find.byTooltip('Choose licence expiry date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Register driver'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Nasima Akter'), findsOneWidget); // back on the list, from the repository
+  });
+
+  testWidgets('a duplicate licence number shows under the licence field and keeps the form', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.newDriver);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Full name'), 'Nasima Akter');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Phone'), '01711999888');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Licence number'), ' dk 1002 '); // karim's, other spelling
+    await tester.tap(find.byTooltip('Choose licence expiry date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Register driver'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('DK1002 is already registered'), findsOneWidget);
+    expect(find.text('Register Driver'), findsWidgets); // still on the form
+  });
+
+  testWidgets('refreshing on a driver address opens that driver with nothing underneath', (tester) async {
+    await _pumpApp(tester, url: '/drivers/3');
+
+    expect(find.text('Salma Begum'), findsWidgets);
+    expect(tester.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
+  });
+
+  testWidgets('the driver edit address loads the driver by id', (tester) async {
+    await _pumpApp(tester, url: '/drivers/2/edit');
+
+    expect(find.text('Edit Driver'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Karim Mia'), findsOneWidget);
+  });
+
+  testWidgets('a driver address that does not exist says so and leads back', (tester) async {
+    await _pumpApp(tester, url: '/drivers/999');
+
+    expect(find.text('Driver not found'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Back to drivers'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Showing'), findsOneWidget);
+  });
+
+  testWidgets('saving a driver edit returns to the detail page with the new values', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.editDriver(3));
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Address'), 'Flat 4B, Dhanmondi');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit Driver'), findsNothing);
+    expect(find.text('Flat 4B, Dhanmondi'), findsOneWidget);
+  });
+
+  testWidgets('deleting from the driver page returns to the list without that driver', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.driver(4));
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Jamal Hossain'), findsNothing);
+    expect(find.text('Rahim Uddin'), findsOneWidget);
   });
 }

@@ -1,6 +1,7 @@
 import '../models/vehicle.dart';
 import '../models/vehicle_query.dart';
 import 'api_client.dart';
+import 'json_enums.dart';
 import 'vehicle_repository.dart';
 
 /// [VehicleRepository] backed by the Spring Boot API (contract: vms-backend/API.md).
@@ -16,8 +17,8 @@ class ApiVehicleRepository implements VehicleRepository {
     // Only what is set is sent: the backend fills in defaults for the rest.
     final params = <String, String>{
       if (query.text.trim().isNotEmpty) 'q': query.text.trim(),
-      if (query.status != null) 'status': _apiName(query.status!),
-      if (query.type != null) 'type': _apiName(query.type!),
+      if (query.status != null) 'status': apiName(query.status!),
+      if (query.type != null) 'type': apiName(query.type!),
       if (query.company != null) 'company': query.company!,
       'sort': query.sort.apiName,
       'direction': query.ascending ? 'asc' : 'desc',
@@ -40,7 +41,7 @@ class ApiVehicleRepository implements VehicleRepository {
     final byStatus = json['byStatus'] as Map<String, dynamic>;
     return VehicleSummary(
       total: json['total'] as int,
-      byStatus: {for (final s in VehicleStatus.values) s: (byStatus[_apiName(s)] ?? 0) as int},
+      byStatus: {for (final s in VehicleStatus.values) s: (byStatus[apiName(s)] ?? 0) as int},
     );
   }
 
@@ -87,10 +88,10 @@ class ApiVehicleRepository implements VehicleRepository {
   static Map<String, Object?> _toJson(Vehicle v) => {
         'vehicleNumber': v.vehicleNumber,
         'company': v.company,
-        'type': _apiName(v.type),
+        'type': apiName(v.type),
         'brand': v.brand,
         'model': v.model,
-        'status': _apiName(v.status),
+        'status': apiName(v.status),
         if (v.version != null) 'version': v.version,
       };
 
@@ -98,19 +99,10 @@ class ApiVehicleRepository implements VehicleRepository {
         id: json['id'] as int,
         vehicleNumber: json['vehicleNumber'] as String,
         company: json['company'] as String,
-        type: _parse(VehicleType.values, json['type']),
+        type: parseEnum(VehicleType.values, json['type']),
         brand: json['brand'] as String,
         model: json['model'] as String,
-        status: _parse(VehicleStatus.values, json['status']),
+        status: parseEnum(VehicleStatus.values, json['status']),
         version: json['version'] as int,
-      );
-
-  /// Dart `inUse` <-> API `IN_USE` (camelCase to SNAKE_CASE).
-  static String _apiName(Enum value) =>
-      value.name.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]}').toUpperCase();
-
-  static T _parse<T extends Enum>(List<T> values, Object? json) => values.firstWhere(
-        (v) => _apiName(v) == json,
-        orElse: () => throw FormatException('Unknown value from API: $json'),
       );
 }

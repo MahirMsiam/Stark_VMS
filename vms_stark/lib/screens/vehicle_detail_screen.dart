@@ -9,7 +9,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/page_header.dart';
 import '../widgets/responsive_grid.dart';
 import '../widgets/vehicle_badges.dart';
-import '../widgets/vehicle_loader.dart';
+import '../widgets/record_loader.dart';
 
 /// One vehicle's page (`/vehicles/{id}`): its details, with Edit and Delete.
 /// Loads by id, so it works after a refresh. Documents, maintenance and the driver will get their own sections here.
@@ -20,9 +20,11 @@ class VehicleDetailScreen extends StatelessWidget {
   final int id;
 
   @override
-  Widget build(BuildContext context) => VehicleLoader(
-        vehicles: vehicles,
-        id: id,
+  Widget build(BuildContext context) => RecordLoader<Vehicle>(
+        load: () => vehicles.getById(id),
+        noun: 'vehicle',
+        backLabel: 'Back to vehicles',
+        backRoute: AppRoutes.vehicles,
         builder: (vehicle) => _VehicleDetail(vehicles: vehicles, vehicle: vehicle),
       );
 }

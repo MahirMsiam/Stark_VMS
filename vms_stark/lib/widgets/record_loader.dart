@@ -1,27 +1,38 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../app.dart';
-import '../data/vehicle_repository.dart';
-import '../models/vehicle.dart';
+import '../data/data_exception.dart';
 import '../theme/app_theme.dart';
 import 'app_shell.dart';
 
-/// Loads one vehicle by id, then builds [builder] with it. Used by pages that live at an address
-/// (`/vehicles/12`, `/vehicles/12/edit`), so they work after a browser refresh or a pasted link.
-/// While loading, or if the vehicle is gone or the server is unreachable, it shows that state inside the app shell.
-class VehicleLoader extends StatefulWidget {
-  const VehicleLoader({super.key, required this.vehicles, required this.id, required this.builder});
+/// Loads one record (a vehicle, a driver...) then builds [builder] with it. Used by pages that live at an address
+/// (`/vehicles/12`, `/drivers/3/edit`), so they work after a browser refresh or a pasted link.
+/// While loading, or if the record is gone or the server is unreachable, it shows that state inside the app shell.
+class RecordLoader<T> extends StatefulWidget {
+  const RecordLoader({
+    super.key,
+    required this.load,
+    required this.noun,
+    required this.backLabel,
+    required this.backRoute,
+    required this.builder,
+    this.selectedNav = 0,
+  });
 
-  final VehicleRepository vehicles;
-  final int id;
-  final Widget Function(Vehicle vehicle) builder;
+  final Future<T> Function() load;
+
+  /// Singular, lower case: "vehicle" -> "Vehicle not found" / "Could not load the vehicle".
+  final String noun;
+  final String backLabel;
+  final String backRoute;
+  final int selectedNav;
+  final Widget Function(T record) builder;
 
   @override
-  State<VehicleLoader> createState() => _VehicleLoaderState();
+  State<RecordLoader<T>> createState() => _RecordLoaderState<T>();
 }
 
-class _VehicleLoaderState extends State<VehicleLoader> {
-  Vehicle? _vehicle;
+class _RecordLoaderState<T> extends State<RecordLoader<T>> {
+  T? _record;
   Object? _error;
 
   @override
@@ -33,8 +44,8 @@ class _VehicleLoaderState extends State<VehicleLoader> {
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final vehicle = await widget.vehicles.getById(widget.id);
-      if (mounted) setState(() => _vehicle = vehicle);
+      final record = await widget.load();
+      if (mounted) setState(() => _record = record);
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -42,24 +53,25 @@ class _VehicleLoaderState extends State<VehicleLoader> {
 
   @override
   Widget build(BuildContext context) {
-    final vehicle = _vehicle;
-    if (vehicle != null) return widget.builder(vehicle);
+    final record = _record;
+    if (record != null) return widget.builder(record);
 
     final error = _error;
-    final notFound = error is VehicleNotFoundException;
+    final notFound = error is NotFoundException;
+    final capitalized = widget.noun[0].toUpperCase() + widget.noun.substring(1);
     return AppShell(
-      selectedIndex: 0,
+      selectedIndex: widget.selectedNav,
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.xxl),
           child: error == null
-              ? const Center(child: CircularProgressIndicator(semanticsLabel: 'Loading vehicle'))
+              ? Center(child: CircularProgressIndicator(semanticsLabel: 'Loading ${widget.noun}'))
               : Column(
                   children: [
                     Icon(notFound ? Icons.search_off : Icons.cloud_off,
                         size: 32, color: notFound ? AppTheme.navyLight : Theme.of(context).colorScheme.error),
                     const SizedBox(height: AppSpacing.md),
-                    Text(notFound ? 'Vehicle not found' : 'Could not load the vehicle',
+                    Text(notFound ? '$capitalized not found' : 'Could not load the ${widget.noun}',
                         style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: AppSpacing.xs),
                     Text(userMessage(error),
@@ -70,8 +82,8 @@ class _VehicleLoaderState extends State<VehicleLoader> {
                       spacing: AppSpacing.sm,
                       children: [
                         OutlinedButton(
-                          onPressed: () => Navigator.pushReplacementNamed(context, AppRoutes.vehicles),
-                          child: const Text('Back to vehicles'),
+                          onPressed: () => Navigator.pushReplacementNamed(context, widget.backRoute),
+                          child: Text(widget.backLabel),
                         ),
                         if (!notFound)
                           FilledButton.icon(

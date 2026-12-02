@@ -17,6 +17,7 @@ class AppShell extends StatelessWidget {
   static const _destinations = [
     (icon: Icons.directions_car_outlined, selected: Icons.directions_car, label: 'Vehicles', route: AppRoutes.vehicles),
     (icon: Icons.add_circle_outline, selected: Icons.add_circle, label: 'Register Vehicle', route: AppRoutes.newVehicle),
+    (icon: Icons.badge_outlined, selected: Icons.badge, label: 'Drivers', route: AppRoutes.drivers),
   ];
 
   @override
