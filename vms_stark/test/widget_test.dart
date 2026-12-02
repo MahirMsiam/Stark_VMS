@@ -3,10 +3,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:vms_stark/app.dart';
 import 'package:vms_stark/auth/auth_service.dart';
+import 'package:vms_stark/data/company_repository.dart';
 import 'package:vms_stark/data/vehicle_repository.dart';
 import 'package:vms_stark/models/vehicle.dart';
 
 import 'support/fake_auth_service.dart';
+import 'support/fake_company_repository.dart';
 import 'support/fake_vehicle_repository.dart';
 
 /// Each test gets its own fresh repository and auth, so tests never depend on each other.
@@ -16,12 +18,16 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
     Object? arguments,
     Size size = const Size(1400, 900),
     VehicleRepository? repository,
+    CompanyRepository? companies,
     AuthService? auth}) async {
   tester.view.physicalSize = size; // desktop-sized window by default
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final vehicles = repository ?? FakeVehicleRepository();
-  await tester.pumpWidget(VmsApp(auth: auth ?? FakeAuthService(signedIn: true), vehicles: vehicles));
+  await tester.pumpWidget(VmsApp(
+      auth: auth ?? FakeAuthService(signedIn: true),
+      vehicles: vehicles,
+      companies: companies ?? FakeCompanyRepository()));
   await tester.pumpAndSettle();
   if (route != null) {
     tester
@@ -46,6 +52,17 @@ class _RejectingRepository extends FakeVehicleRepository {
 class _StaleRepository extends FakeVehicleRepository {
   @override
   Future<Vehicle> update(Vehicle vehicle) async => throw StaleVehicleException();
+}
+
+/// The company list fails to load the first time, then works.
+class _FlakyCompanies implements CompanyRepository {
+  var _calls = 0;
+
+  @override
+  Future<List<String>> getAll() async {
+    if (_calls++ == 0) throw const DataException('Cannot reach the server.');
+    return ['Stark Motors'];
+  }
 }
 
 /// A repository whose every call fails, to test error states.
@@ -158,6 +175,30 @@ void main() {
     await tester.enterText(find.widgetWithText(TextFormField, 'Brand'), 'Tata Motors');
     await tester.pumpAndSettle();
     expect(find.text('Brand must be 40 characters or fewer'), findsNothing);
+  });
+
+  testWidgets('register form offers the companies the backend returns', (tester) async {
+    await _pumpApp(tester,
+        route: AppRoutes.newVehicle, companies: FakeCompanyRepository(names: ['Alpha Co', 'Beta Co']));
+
+    await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, 'Company'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha Co'), findsWidgets);
+    expect(find.text('Beta Co'), findsWidgets);
+    expect(find.text('Stark Motors'), findsNothing); // nothing is hard-coded in the app
+  });
+
+  testWidgets('a failed company list can be retried', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.newVehicle, companies: _FlakyCompanies());
+
+    expect(find.textContaining('Could not load the company list'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Try again'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not load the company list'), findsNothing);
+
+    await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, 'Company'));
+    await tester.pumpAndSettle();
+    expect(find.text('Stark Motors'), findsWidgets);
   });
 
   testWidgets('stale save keeps the form open and explains', (tester) async {

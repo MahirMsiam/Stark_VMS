@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import java.sql.SQLIntegrityConstraintViolationException;
 import java.util.Optional;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -22,13 +23,22 @@ import com.starkgroup.vms.entity.VehicleStatus;
 import com.starkgroup.vms.entity.VehicleType;
 import com.starkgroup.vms.exception.DuplicateVehicleNumberException;
 import com.starkgroup.vms.exception.StaleVehicleException;
+import com.starkgroup.vms.exception.UnknownCompanyException;
+import com.starkgroup.vms.repository.CompanyRepository;
 import com.starkgroup.vms.repository.VehicleRepository;
 
 /** Focused unit tests for the duplicate Vehicle Number rule. No database involved. */
 class VehicleServiceTests {
 
 	private final VehicleRepository repository = mock(VehicleRepository.class);
-	private final VehicleService service = new VehicleService(repository, new AuditLog());
+	private final CompanyRepository companies = mock(CompanyRepository.class);
+	private final VehicleService service = new VehicleService(repository, companies, new AuditLog());
+
+	/** Every test vehicle uses "Stark Logistics" except where a test says otherwise. */
+	@BeforeEach
+	void knownCompanies() {
+		when(companies.findCanonicalName("Stark Logistics")).thenReturn(Optional.of("Stark Logistics"));
+	}
 
 	private static VehicleRequest request(String number) {
 		return request(number, 0L);
@@ -51,6 +61,27 @@ class VehicleServiceTests {
 				.isInstanceOf(DuplicateVehicleNumberException.class)
 				.hasMessage("Vehicle number DHAKA METRO-GA-11-2345 is already registered");
 		verify(repository, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void createRejectsACompanyThatIsNotInTheList() {
+		VehicleRequest request = new VehicleRequest("KA-09", "Stark Bakery", VehicleType.TRUCK, "Tata", "LPT 1613",
+				VehicleStatus.ACTIVE, null);
+		when(companies.findCanonicalName("Stark Bakery")).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> service.create(request)).isInstanceOf(UnknownCompanyException.class);
+		verify(repository, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void companyIsStoredWithTheSpellingOfTheList() {
+		// MySQL matches names case-insensitively; the stored value must still be the list's spelling.
+		when(companies.findCanonicalName("stark logistics")).thenReturn(Optional.of("Stark Logistics"));
+		when(repository.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+		VehicleRequest request = new VehicleRequest("KA-10", "stark logistics", VehicleType.TRUCK, "Tata", "LPT 1613",
+				VehicleStatus.ACTIVE, null);
+
+		assertThat(service.create(request).company()).isEqualTo("Stark Logistics");
 	}
 
 	@Test

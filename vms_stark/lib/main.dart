@@ -4,6 +4,7 @@ import 'app.dart';
 import 'auth/api_auth_service.dart';
 import 'auth/browser_session_store.dart';
 import 'data/api_client.dart';
+import 'data/api_company_repository.dart';
 import 'data/api_vehicle_repository.dart';
 
 /// Backend URL. Default = local Spring Boot. Override per environment at build time:
@@ -20,5 +21,5 @@ void main() {
     onUnauthorized: () => auth.signOut(expired: true),
   );
   auth = ApiAuthService(api, BrowserSessionStore());
-  runApp(VmsApp(auth: auth, vehicles: ApiVehicleRepository(api)));
+  runApp(VmsApp(auth: auth, vehicles: ApiVehicleRepository(api), companies: ApiCompanyRepository(api)));
 }

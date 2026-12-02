@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'auth/auth_service.dart';
+import 'data/company_repository.dart';
 import 'data/vehicle_repository.dart';
 import 'models/vehicle.dart';
 import 'screens/login_screen.dart';
@@ -17,11 +18,12 @@ class AppRoutes {
 }
 
 class VmsApp extends StatefulWidget {
-  const VmsApp({super.key, required this.auth, required this.vehicles});
+  const VmsApp({super.key, required this.auth, required this.vehicles, required this.companies});
 
   /// Injected by main() (or a test), then handed to the screens that need them.
   final AuthService auth;
   final VehicleRepository vehicles;
+  final CompanyRepository companies;
 
   @override
   State<VmsApp> createState() => _VmsAppState();
@@ -75,11 +77,11 @@ class _VmsAppState extends State<VmsApp> {
         ? login
         : switch (settings.name) {
             AppRoutes.vehicles => VehicleListScreen(vehicles: vehicles),
-            AppRoutes.newVehicle => VehicleFormScreen(vehicles: vehicles),
+            AppRoutes.newVehicle => VehicleFormScreen(vehicles: vehicles, companies: widget.companies),
             // shortcut: edit needs the Vehicle passed in memory, so a browser refresh
             // on this URL falls back to the list; load by id from the API if that matters.
             AppRoutes.editVehicle when settings.arguments is Vehicle =>
-              VehicleFormScreen(vehicles: vehicles, vehicle: settings.arguments as Vehicle),
+              VehicleFormScreen(vehicles: vehicles, companies: widget.companies, vehicle: settings.arguments as Vehicle),
             AppRoutes.editVehicle => VehicleListScreen(vehicles: vehicles),
             _ => login,
           };

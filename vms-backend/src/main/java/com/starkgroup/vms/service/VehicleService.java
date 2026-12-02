@@ -14,6 +14,8 @@ import com.starkgroup.vms.entity.Vehicle;
 import com.starkgroup.vms.exception.DuplicateVehicleNumberException;
 import com.starkgroup.vms.exception.ResourceNotFoundException;
 import com.starkgroup.vms.exception.StaleVehicleException;
+import com.starkgroup.vms.exception.UnknownCompanyException;
+import com.starkgroup.vms.repository.CompanyRepository;
 import com.starkgroup.vms.repository.VehicleRepository;
 
 /** Vehicle business rules. The only place vehicles are created, changed or deleted. */
@@ -22,10 +24,12 @@ import com.starkgroup.vms.repository.VehicleRepository;
 public class VehicleService {
 
 	private final VehicleRepository repository;
+	private final CompanyRepository companies;
 	private final AuditLog audit;
 
-	public VehicleService(VehicleRepository repository, AuditLog audit) {
+	public VehicleService(VehicleRepository repository, CompanyRepository companies, AuditLog audit) {
 		this.repository = repository;
+		this.companies = companies;
 		this.audit = audit;
 	}
 
@@ -41,10 +45,11 @@ public class VehicleService {
 
 	public VehicleResponse create(VehicleRequest request) {
 		String number = request.vehicleNumber(); // already normalized by VehicleRequest
+		String company = listedCompany(request.company());
 		if (repository.existsByVehicleNumber(number)) {
 			throw new DuplicateVehicleNumberException(number);
 		}
-		VehicleResponse saved = save(Vehicle.create(number, request.company(), request.type(), request.brand(),
+		VehicleResponse saved = save(Vehicle.create(number, company, request.type(), request.brand(),
 				request.model(), request.status()));
 		audit.record("CREATE", "vehicle", saved.id());
 		return saved;
@@ -57,10 +62,11 @@ public class VehicleService {
 			throw new StaleVehicleException(id);
 		}
 		String number = request.vehicleNumber(); // already normalized by VehicleRequest
+		String company = listedCompany(request.company());
 		if (repository.existsByVehicleNumberAndIdNot(number, id)) {
 			throw new DuplicateVehicleNumberException(number);
 		}
-		vehicle.update(number, request.company(), request.type(), request.brand(), request.model(), request.status());
+		vehicle.update(number, company, request.type(), request.brand(), request.model(), request.status());
 		VehicleResponse saved = save(vehicle);
 		audit.record("UPDATE", "vehicle", id);
 		return saved;
@@ -69,6 +75,11 @@ public class VehicleService {
 	public void delete(Long id) {
 		repository.delete(getVehicle(id));
 		audit.record("DELETE", "vehicle", id);
+	}
+
+	/** The company as the list spells it. The foreign key on vehicles.company is the final guard. */
+	private String listedCompany(String name) {
+		return companies.findCanonicalName(name).orElseThrow(UnknownCompanyException::new);
 	}
 
 	private Vehicle getVehicle(Long id) {

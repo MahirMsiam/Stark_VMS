@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
-import '../data/companies.dart';
+import '../data/company_repository.dart';
 import '../data/vehicle_repository.dart';
 import '../models/vehicle.dart';
 import '../theme/app_theme.dart';
@@ -15,9 +15,10 @@ import '../widgets/vehicle_badges.dart';
 
 /// One screen for both Register (vehicle == null) and Edit (vehicle given).
 class VehicleFormScreen extends StatefulWidget {
-  const VehicleFormScreen({super.key, required this.vehicles, this.vehicle});
+  const VehicleFormScreen({super.key, required this.vehicles, required this.companies, this.vehicle});
 
   final VehicleRepository vehicles;
+  final CompanyRepository companies;
   final Vehicle? vehicle;
 
   @override
@@ -49,6 +50,26 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
   }
 
   bool get _isEdit => widget.vehicle != null;
+
+  /// The backend's company list: null until loaded; [_companiesError] holds the reason a load failed.
+  List<String>? _companies;
+  String? _companiesError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCompanies();
+  }
+
+  Future<void> _loadCompanies() async {
+    setState(() => _companiesError = null);
+    try {
+      final names = await widget.companies.getAll();
+      if (mounted) setState(() => _companies = names);
+    } catch (e) {
+      if (mounted) setState(() => _companiesError = userMessage(e));
+    }
+  }
 
   @override
   void dispose() {
@@ -266,25 +287,46 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
         validator: _validateNumber,
       );
 
-  Widget _companyField() => DropdownButtonFormField<String>(
-        initialValue: _company,
-        isExpanded: true,
-        decoration: const InputDecoration(
-          labelText: 'Company',
-          helperText: 'Group company that owns the vehicle',
+  Widget _companyField() {
+    final loaded = _companies != null;
+    final dropdown = DropdownButtonFormField<String>(
+      initialValue: _company,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: 'Company',
+        helperText: loaded || _companiesError != null ? 'Group company that owns the vehicle' : 'Loading companies…',
+      ),
+      items: [
+        // Include the saved value even if it's not in the list, or the dropdown would crash.
+        for (final c in {...?_companies, ?_company})
+          DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis)),
+      ],
+      validator: (v) =>
+          v == null ? 'Choose the company that owns this vehicle' : _serverErrors['company'],
+      // Nothing to choose from until the list has loaded.
+      onChanged: loaded
+          ? (v) {
+              _clearServerError('company');
+              setState(() => _company = v);
+            }
+          : null,
+    );
+    if (_companiesError == null) return dropdown;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        dropdown,
+        const SizedBox(height: AppSpacing.xs),
+        Text('Could not load the company list. $_companiesError',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
+        TextButton.icon(
+          onPressed: _loadCompanies,
+          icon: const Icon(Icons.refresh, size: 18),
+          label: const Text('Try again'),
         ),
-        items: [
-          // Include the saved value even if it's not in the list, or the dropdown would crash.
-          for (final c in {...companies, ?_company})
-            DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis)),
-        ],
-        validator: (v) =>
-            v == null ? 'Choose the company that owns this vehicle' : _serverErrors['company'],
-        onChanged: (v) {
-          _clearServerError('company');
-          setState(() => _company = v);
-        },
-      );
+      ],
+    );
+  }
 
   Widget _typeField() => DropdownButtonFormField<VehicleType>(
         initialValue: _type,

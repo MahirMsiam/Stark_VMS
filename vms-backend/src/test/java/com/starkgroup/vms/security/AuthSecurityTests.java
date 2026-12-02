@@ -117,6 +117,11 @@ class AuthSecurityTests {
 	}
 
 	@Test
+	void companyListRequiresAToken() throws Exception {
+		mvc.perform(get("/api/companies")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
 	void vehicleOperationsWorkWithAValidToken() throws Exception {
 		String auth = "Bearer " + token();
 		mvc.perform(post("/api/vehicles").header(HttpHeaders.AUTHORIZATION, auth)

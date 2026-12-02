@@ -143,6 +143,22 @@ class VehicleControllerTests {
 	}
 
 	@Test
+	void unknownCompanyIsRejectedOnCreateAndUpdate() throws Exception {
+		long id = createVehicle("KA-07-IJ-3333");
+		String bakery = """
+				{"vehicleNumber": "KA-08-KL-4444", "company": "Stark Bakery", "type": "TRUCK",
+				 "brand": "Tata", "model": "LPT 1613", "status": "ACTIVE", "version": 0}""";
+
+		send(post("/api/vehicles"), bakery)
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors.company").value("Choose one of the listed companies"));
+		send(put("/api/vehicles/" + id), bakery)
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors.company").value("Choose one of the listed companies"));
+		mvc.perform(get("/api/vehicles/" + id)).andExpect(jsonPath("$.company").value("Stark Logistics"));
+	}
+
+	@Test
 	void numberTooShortAfterNormalizingIs400AndNotStored() throws Exception {
 		send(post("/api/vehicles"), json("A  B", "ACTIVE"))
 				.andExpect(status().isBadRequest())
