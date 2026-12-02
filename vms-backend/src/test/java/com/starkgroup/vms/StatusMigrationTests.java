@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.ArrayList;
@@ -25,10 +26,15 @@ class StatusMigrationTests {
 	void availableAndInUseBecomeActiveAndOtherStatusesAreKept() throws Exception {
 		flyway("3").migrate();
 		try (Connection c = DriverManager.getConnection(URL, "sa", ""); Statement s = c.createStatement()) {
-			int n = 0;
-			for (String status : List.of("AVAILABLE", "IN_USE", "MAINTENANCE", "INACTIVE")) {
-				s.executeUpdate("INSERT INTO vehicles (vehicle_number, company, type, brand, model, status) VALUES ('KA-0"
-						+ (++n) + "', 'Stark Motors', 'CAR', 'Toyota', 'Premio', '" + status + "')");
+			// Values are bound, not concatenated: even in a test this keeps SQL built from strings out of the codebase.
+			try (PreparedStatement insert = c.prepareStatement("INSERT INTO vehicles "
+					+ "(vehicle_number, company, type, brand, model, status) VALUES (?, 'Stark Motors', 'CAR', 'Toyota', 'Premio', ?)")) {
+				int n = 0;
+				for (String status : List.of("AVAILABLE", "IN_USE", "MAINTENANCE", "INACTIVE")) {
+					insert.setString(1, "KA-0" + (++n));
+					insert.setString(2, status);
+					insert.executeUpdate();
+				}
 			}
 
 			flyway("4").migrate();
