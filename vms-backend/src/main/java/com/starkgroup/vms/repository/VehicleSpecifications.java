@@ -15,7 +15,7 @@ import jakarta.persistence.criteria.Predicate;
 public final class VehicleSpecifications {
 
 	/** LIKE escape character; not a backslash, because MySQL treats a backslash in a literal as an escape itself. */
-	private static final char ESCAPE = '!';
+	static final char ESCAPE = '!'; // shared with DriverSpecifications
 
 	private VehicleSpecifications() {
 	}

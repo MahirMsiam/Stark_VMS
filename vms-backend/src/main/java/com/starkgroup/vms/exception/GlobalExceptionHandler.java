@@ -80,6 +80,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return problem;
 	}
 
+	/** Conflicts raised with their own code (drivers, assignments). */
+	@ExceptionHandler(ConflictException.class)
+	public ProblemDetail handleConflict(ConflictException ex) {
+		return conflict(ex.getMessage(), ex.getCode());
+	}
+
 	/** Both 409s carry a "code" so a client can tell them apart without parsing the message. */
 	@ExceptionHandler(DuplicateVehicleNumberException.class)
 	public ProblemDetail handleDuplicate(DuplicateVehicleNumberException ex) {
