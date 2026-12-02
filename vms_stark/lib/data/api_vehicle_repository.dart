@@ -28,12 +28,15 @@ class ApiVehicleRepository implements VehicleRepository {
   Future<void> delete(int id) => _api.delete('$_path/$id');
 
   /// Turns the backend's save errors into domain errors the form understands:
-  /// 409 = duplicate Vehicle Number rule, 400 + "errors" = per-field validation messages.
+  /// 409 = stale version (code STALE_VERSION) or duplicate Vehicle Number, 400 + "errors" = per-field validation messages.
   static Future<Vehicle> _mapSaveErrors(Vehicle vehicle, Future<Vehicle> Function() call) async {
     try {
       return await call();
     } on ApiException catch (e) {
-      if (e.statusCode == 409) throw DuplicateVehicleNumberException(vehicle.vehicleNumber);
+      if (e.statusCode == 409) {
+        if (e.code == 'STALE_VERSION') throw StaleVehicleException();
+        throw DuplicateVehicleNumberException(vehicle.vehicleNumber);
+      }
       if (e.statusCode == 400 && e.fieldErrors.isNotEmpty) {
         throw VehicleValidationException(e.message, e.fieldErrors);
       }
@@ -50,6 +53,7 @@ class ApiVehicleRepository implements VehicleRepository {
         'brand': v.brand,
         'model': v.model,
         'status': _apiName(v.status),
+        if (v.version != null) 'version': v.version,
       };
 
   static Vehicle _fromJson(Map<String, dynamic> json) => Vehicle(
@@ -60,6 +64,7 @@ class ApiVehicleRepository implements VehicleRepository {
         brand: json['brand'] as String,
         model: json['model'] as String,
         status: _parse(VehicleStatus.values, json['status']),
+        version: json['version'] as int,
       );
 
   /// Dart `inUse` <-> API `IN_USE` (camelCase to SNAKE_CASE).

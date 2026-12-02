@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,6 +13,7 @@ import com.starkgroup.vms.dto.VehicleResponse;
 import com.starkgroup.vms.entity.Vehicle;
 import com.starkgroup.vms.exception.DuplicateVehicleNumberException;
 import com.starkgroup.vms.exception.ResourceNotFoundException;
+import com.starkgroup.vms.exception.StaleVehicleException;
 import com.starkgroup.vms.repository.VehicleRepository;
 
 /** Vehicle business rules. The only place vehicles are created, changed or deleted. */
@@ -50,6 +52,10 @@ public class VehicleService {
 
 	public VehicleResponse update(Long id, VehicleRequest request) {
 		Vehicle vehicle = getVehicle(id);
+		// Checked first: a stale form must be told to reload, whatever else is wrong with it.
+		if (request.version() == null || request.version() != vehicle.getVersion()) {
+			throw new StaleVehicleException(id);
+		}
 		String number = request.vehicleNumber(); // already normalized by VehicleRequest
 		if (repository.existsByVehicleNumberAndIdNot(number, id)) {
 			throw new DuplicateVehicleNumberException(number);
@@ -70,10 +76,15 @@ public class VehicleService {
 				.orElseThrow(() -> new ResourceNotFoundException("Vehicle " + id + " not found"));
 	}
 
-	/** The database unique key is the final guard: two simultaneous requests can both pass the check above. */
+	/**
+	 * The database is the final guard for both rules: two simultaneous requests can both pass the checks above.
+	 * The unique key catches a duplicate number; the version column catches a concurrent edit.
+	 */
 	private VehicleResponse save(Vehicle vehicle) {
 		try {
 			return VehicleResponse.from(repository.saveAndFlush(vehicle));
+		} catch (ObjectOptimisticLockingFailureException ex) {
+			throw new StaleVehicleException(vehicle.getId());
 		} catch (DataIntegrityViolationException ex) {
 			if (isVehicleNumberConflict(ex)) {
 				throw new DuplicateVehicleNumberException(vehicle.getVehicleNumber());

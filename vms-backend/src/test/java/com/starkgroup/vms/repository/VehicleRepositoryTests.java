@@ -3,10 +3,13 @@ package com.starkgroup.vms.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import jakarta.persistence.EntityManager;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +25,9 @@ class VehicleRepositoryTests {
 
 	@Autowired
 	VehicleRepository repository;
+
+	@Autowired
+	EntityManager entityManager;
 
 	private static Vehicle vehicle(String number) {
 		return Vehicle.create(number, "Stark Motors", VehicleType.SUV, "Mitsubishi", "Pajero Sport",
@@ -47,5 +53,23 @@ class VehicleRepositoryTests {
 		assertThatThrownBy(() -> repository.saveAndFlush(vehicle("SAME-123")))
 				.isInstanceOf(DataIntegrityViolationException.class)
 				.hasMessageContaining("UK_VEHICLES_VEHICLE_NUMBER");
+	}
+
+	@Test
+	void databaseRefusesASaveMadeFromAnOlderVersion() {
+		Long id = repository.saveAndFlush(vehicle("LOCK-1234")).getId();
+		entityManager.clear();
+		Vehicle firstEditor = repository.findById(id).orElseThrow();
+		entityManager.detach(firstEditor); // the first editor's copy is now a snapshot of version 0
+		Vehicle secondEditor = repository.findById(id).orElseThrow();
+		secondEditor.update("LOCK-1234", "Stark Motors", VehicleType.SUV, "Mitsubishi", "Pajero Sport",
+				VehicleStatus.MAINTENANCE);
+		repository.saveAndFlush(secondEditor);
+		assertThat(secondEditor.getVersion()).isEqualTo(1);
+
+		firstEditor.update("LOCK-1234", "Stark Motors", VehicleType.SUV, "Mitsubishi", "Pajero Sport",
+				VehicleStatus.INACTIVE);
+		assertThatThrownBy(() -> repository.saveAndFlush(firstEditor))
+				.isInstanceOf(ObjectOptimisticLockingFailureException.class);
 	}
 }

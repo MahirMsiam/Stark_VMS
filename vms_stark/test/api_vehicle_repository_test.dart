@@ -18,6 +18,7 @@ void main() {
     'brand': 'Tata',
     'model': 'LPT 1613',
     'status': 'ACTIVE',
+    'version': 2,
   };
   const draft = Vehicle(
       vehicleNumber: 'DHAKA METRO-GA-11-2345', company: 'Stark Logistics', type: VehicleType.truck,
@@ -39,6 +40,7 @@ void main() {
     expect(vehicles.single.id, 7);
     expect(vehicles.single.type, VehicleType.truck);
     expect(vehicles.single.status, VehicleStatus.active);
+    expect(vehicles.single.version, 2);
   });
 
   test('create posts the contract body and returns the saved vehicle', () async {
@@ -57,6 +59,37 @@ void main() {
     }).create(draft);
 
     expect(saved.id, 7);
+  });
+
+  test('update sends the version it last read; create sends none', () async {
+    final bodies = <Map<String, dynamic>>[];
+    final r = repo((req) async {
+      bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+      return json(truckJson, 200);
+    });
+
+    await r.update(draft.copyWith(id: 7, version: 2));
+    await r.create(draft);
+    expect(bodies[0]['version'], 2);
+    expect(bodies[1].containsKey('version'), isFalse);
+  });
+
+  test('409 STALE_VERSION becomes StaleVehicleException, not a duplicate-number error', () async {
+    final r = repo((_) async => json({
+          'status': 409,
+          'detail': 'Vehicle 7 was changed by someone else. Reload it and try again.',
+          'code': 'STALE_VERSION',
+        }, 409));
+    await expectLater(r.update(draft.copyWith(id: 7, version: 1)), throwsA(isA<StaleVehicleException>()));
+  });
+
+  test('409 DUPLICATE_VEHICLE_NUMBER is still a duplicate-number error', () async {
+    final r = repo((_) async => json({
+          'status': 409,
+          'detail': 'Vehicle number X is already registered',
+          'code': 'DUPLICATE_VEHICLE_NUMBER',
+        }, 409));
+    await expectLater(r.create(draft), throwsA(isA<DuplicateVehicleNumberException>()));
   });
 
   test('update puts to /api/vehicles/{id}; delete sends DELETE', () async {

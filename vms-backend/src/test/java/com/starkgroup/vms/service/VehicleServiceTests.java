@@ -13,6 +13,7 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import com.starkgroup.vms.dto.VehicleRequest;
 import com.starkgroup.vms.dto.VehicleResponse;
@@ -20,6 +21,7 @@ import com.starkgroup.vms.entity.Vehicle;
 import com.starkgroup.vms.entity.VehicleStatus;
 import com.starkgroup.vms.entity.VehicleType;
 import com.starkgroup.vms.exception.DuplicateVehicleNumberException;
+import com.starkgroup.vms.exception.StaleVehicleException;
 import com.starkgroup.vms.repository.VehicleRepository;
 
 /** Focused unit tests for the duplicate Vehicle Number rule. No database involved. */
@@ -29,8 +31,12 @@ class VehicleServiceTests {
 	private final VehicleService service = new VehicleService(repository, new AuditLog());
 
 	private static VehicleRequest request(String number) {
+		return request(number, 0L);
+	}
+
+	private static VehicleRequest request(String number, Long version) {
 		return new VehicleRequest(number, "Stark Logistics", VehicleType.TRUCK, "Tata", "LPT 1613",
-				VehicleStatus.ACTIVE);
+				VehicleStatus.ACTIVE, version);
 	}
 
 	private static Vehicle existing() {
@@ -106,5 +112,35 @@ class VehicleServiceTests {
 		when(repository.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
 
 		assertThat(service.update(1L, request("MINE-1")).vehicleNumber()).isEqualTo("MINE-1");
+	}
+
+	@Test
+	void updateRejectsMissingVersion() {
+		when(repository.findById(1L)).thenReturn(Optional.of(existing()));
+
+		assertThatThrownBy(() -> service.update(1L, request("MINE-1", null)))
+				.isInstanceOf(StaleVehicleException.class);
+		verify(repository, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void updateRejectsAVersionThatIsNotTheCurrentOne() {
+		when(repository.findById(1L)).thenReturn(Optional.of(existing())); // current version is 0
+
+		assertThatThrownBy(() -> service.update(1L, request("MINE-1", 7L)))
+				.isInstanceOf(StaleVehicleException.class)
+				.hasMessage("Vehicle 1 was changed by someone else. Reload it and try again.");
+		verify(repository, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void changeDuringSaveIsReportedAsStaleNotAsServerError() {
+		// Race: both requests read version 0; the database lets only one UPDATE ... WHERE version = 0 win.
+		when(repository.findById(1L)).thenReturn(Optional.of(existing()));
+		when(repository.existsByVehicleNumberAndIdNot(any(), any())).thenReturn(false);
+		when(repository.saveAndFlush(any())).thenThrow(new ObjectOptimisticLockingFailureException(Vehicle.class, 1L));
+
+		assertThatThrownBy(() -> service.update(1L, request("MINE-1")))
+				.isInstanceOf(StaleVehicleException.class);
 	}
 }

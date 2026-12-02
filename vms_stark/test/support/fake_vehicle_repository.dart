@@ -18,7 +18,7 @@ class FakeVehicleRepository implements VehicleRepository {
   @override
   Future<Vehicle> create(Vehicle vehicle) async {
     _rejectDuplicate(vehicle);
-    final saved = vehicle.copyWith(id: _nextId++);
+    final saved = vehicle.copyWith(id: _nextId++, version: 0);
     _vehicles.add(saved);
     return saved;
   }
@@ -27,8 +27,9 @@ class FakeVehicleRepository implements VehicleRepository {
   Future<Vehicle> update(Vehicle vehicle) async {
     final index = _vehicles.indexWhere((v) => v.id == vehicle.id);
     if (index == -1) throw StateError('Vehicle ${vehicle.id} not found');
+    if (vehicle.version != _vehicles[index].version) throw StaleVehicleException(); // same rule as the backend
     _rejectDuplicate(vehicle);
-    return _vehicles[index] = vehicle;
+    return _vehicles[index] = vehicle.copyWith(version: _vehicles[index].version! + 1);
   }
 
   @override
@@ -58,4 +59,4 @@ final sampleVehicles = [
 Vehicle _v(int id, String number, String company, VehicleType type, String brand,
         String model, VehicleStatus status) =>
     Vehicle(id: id, vehicleNumber: number, company: company, type: type,
-        brand: brand, model: model, status: status);
+        brand: brand, model: model, status: status, version: 0);

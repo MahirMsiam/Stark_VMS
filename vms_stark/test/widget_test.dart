@@ -42,6 +42,12 @@ class _RejectingRepository extends FakeVehicleRepository {
   Future<void> delete(int id) async => throw DataException('Vehicle $id not found');
 }
 
+/// Saves fail because someone else changed the vehicle first.
+class _StaleRepository extends FakeVehicleRepository {
+  @override
+  Future<Vehicle> update(Vehicle vehicle) async => throw StaleVehicleException();
+}
+
 /// A repository whose every call fails, to test error states.
 class _FailingRepository implements VehicleRepository {
   @override
@@ -154,6 +160,21 @@ void main() {
     expect(find.text('Brand must be 40 characters or fewer'), findsNothing);
   });
 
+  testWidgets('stale save keeps the form open and explains', (tester) async {
+    await _pumpApp(tester,
+        repository: _StaleRepository(), route: AppRoutes.editVehicle, arguments: sampleVehicles[0]);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Brand'), 'Tata Motors');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Someone else changed this vehicle'), findsOneWidget);
+    expect(find.textContaining('already registered'), findsNothing);
+    expect(find.text('Edit Vehicle'), findsOneWidget); // stayed on the form
+    expect(find.widgetWithText(TextFormField, 'Tata Motors'), findsOneWidget); // typed values kept
+    expect(find.text('Save changes'), findsOneWidget); // can retry: not stuck on "Saving…"
+  });
+
   testWidgets('failed delete keeps the row and explains why', (tester) async {
     await _pumpApp(tester, repository: _RejectingRepository(), route: AppRoutes.vehicles);
 
@@ -184,7 +205,9 @@ void main() {
     final saved = await repo.create(draft);
     expect(saved.id, 1);
     expect(() => repo.create(draft), throwsA(isA<DuplicateVehicleNumberException>()));
-    expect(await repo.update(saved), same(saved)); // keeping its own number is fine
+    final updated = await repo.update(saved); // keeping its own number is fine
+    expect(updated.version, saved.version! + 1);
+    await expectLater(repo.update(saved), throwsA(isA<StaleVehicleException>())); // saved is now out of date
   });
 
   testWidgets('cancel with unsaved changes asks before discarding', (tester) async {

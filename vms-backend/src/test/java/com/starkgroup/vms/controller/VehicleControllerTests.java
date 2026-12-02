@@ -40,9 +40,14 @@ class VehicleControllerTests {
 	}
 
 	private static String json(String number, String status) {
+		return json(number, status, 0);
+	}
+
+	/** version = what the client last read; the server rejects an update whose version is no longer current. */
+	private static String json(String number, String status, int version) {
 		return """
 				{"vehicleNumber": "%s", "company": "Stark Logistics", "type": "TRUCK",
-				 "brand": "Tata", "model": "LPT 1613", "status": "%s"}""".formatted(number, status);
+				 "brand": "Tata", "model": "LPT 1613", "status": "%s", "version": %d}""".formatted(number, status, version);
 	}
 
 	private ResultActions send(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
@@ -94,9 +99,36 @@ class VehicleControllerTests {
 
 		send(post("/api/vehicles"), json("ka-01-ab-1234", "ACTIVE"))
 				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("DUPLICATE_VEHICLE_NUMBER"))
 				.andExpect(jsonPath("$.detail").value("Vehicle number KA-01-AB-1234 is already registered"));
 		send(put("/api/vehicles/" + other), json("KA-01-AB-1234", "ACTIVE"))
 				.andExpect(status().isConflict());
+	}
+
+	@Test
+	void staleVersionReturns409WithItsOwnCode() throws Exception {
+		long id = createVehicle("KA-05-EF-1111"); // version 0
+
+		send(put("/api/vehicles/" + id), json("KA-05-EF-1111", "MAINTENANCE", 0))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.version").value(1));
+		// A second editor still holds version 0: must be told, not silently overwrite.
+		send(put("/api/vehicles/" + id), json("KA-05-EF-1111", "INACTIVE", 0))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("STALE_VERSION"))
+				.andExpect(jsonPath("$.detail").value("Vehicle " + id + " was changed by someone else. Reload it and try again."));
+		mvc.perform(get("/api/vehicles/" + id)).andExpect(jsonPath("$.status").value("MAINTENANCE"));
+	}
+
+	@Test
+	void updateWithoutAVersionIsRejectedAsStale() throws Exception {
+		long id = createVehicle("KA-06-GH-2222");
+
+		send(put("/api/vehicles/" + id), """
+				{"vehicleNumber": "KA-06-GH-2222", "company": "Stark Logistics", "type": "TRUCK",
+				 "brand": "Tata", "model": "LPT 1613", "status": "INACTIVE"}""")
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("STALE_VERSION"));
 	}
 
 	@Test

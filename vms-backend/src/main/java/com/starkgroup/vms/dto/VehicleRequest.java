@@ -33,7 +33,10 @@ public record VehicleRequest(
 		String model,
 
 		@NotNull(message = "Status is required")
-		VehicleStatus status) {
+		VehicleStatus status,
+
+		/** The version the client last read. Required when updating (checked by VehicleService), ignored when creating. */
+		Long version) {
 
 	/**
 	 * Normalizes the number before validation runs, so the rules check exactly what gets stored:

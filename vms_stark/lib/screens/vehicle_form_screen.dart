@@ -101,6 +101,7 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
       brand: _brand.text.trim(),
       model: _model.text.trim(),
       status: _status,
+      version: widget.vehicle?.version,
     );
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _saving = true);
@@ -108,6 +109,11 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
       await (_isEdit ? widget.vehicles.update(vehicle) : widget.vehicles.create(vehicle));
     } on DuplicateVehicleNumberException catch (e) {
       _showServerErrors({'vehicleNumber': e.message});
+      return;
+    } on StaleVehicleException catch (e) {
+      // Someone else saved first. Keep what was typed so nothing is lost; leaving and reopening shows their version.
+      setState(() => _saving = false);
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
       return;
     } on VehicleValidationException catch (e) {
       _showServerErrors(e.fieldErrors);

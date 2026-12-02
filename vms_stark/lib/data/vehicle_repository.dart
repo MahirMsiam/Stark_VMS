@@ -18,8 +18,9 @@ abstract interface class VehicleRepository {
   /// [VehicleValidationException] if the store rejects a field.
   Future<Vehicle> create(Vehicle vehicle);
 
-  /// Replaces all details of an existing vehicle.
+  /// Replaces all details of an existing vehicle (send the [Vehicle.version] you loaded).
   /// Throws [DuplicateVehicleNumberException] if another vehicle has the number,
+  /// [StaleVehicleException] if someone else changed it since it was loaded,
   /// [VehicleValidationException] if the store rejects a field.
   Future<Vehicle> update(Vehicle vehicle);
 
@@ -32,6 +33,12 @@ class VehicleValidationException extends DataException {
   const VehicleValidationException(super.message, this.fieldErrors);
 
   final Map<String, String> fieldErrors;
+}
+
+/// Someone else saved this vehicle after it was loaded (the backend answers HTTP 409, code STALE_VERSION).
+class StaleVehicleException extends DataException {
+  StaleVehicleException()
+      : super('Someone else changed this vehicle while you were editing. Reload it to see the latest details.');
 }
 
 /// The vehicle number is already registered (the backend answers HTTP 409).

@@ -72,9 +72,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, "You do not have permission to do this");
 	}
 
+	/** Both 409s carry a "code" so a client can tell them apart without parsing the message. */
 	@ExceptionHandler(DuplicateVehicleNumberException.class)
 	public ProblemDetail handleDuplicate(DuplicateVehicleNumberException ex) {
-		return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+		return conflict(ex.getMessage(), "DUPLICATE_VEHICLE_NUMBER");
+	}
+
+	@ExceptionHandler(StaleVehicleException.class)
+	public ProblemDetail handleStale(StaleVehicleException ex) {
+		return conflict(ex.getMessage(), "STALE_VERSION");
+	}
+
+	private static ProblemDetail conflict(String detail, String code) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, detail);
+		problem.setProperty("code", code);
+		return problem;
 	}
 
 	/**
