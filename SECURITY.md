@@ -61,7 +61,7 @@ Status: **PASS** verified by a test or by reading the code/configuration · **FA
 | IaC scanning | Dockerfile | Low | Trivy misconfig | CI `dependencies` | PASS | Project owner |
 | License compliance | Dependencies | Low | Trivy license scanner (fails on restricted licenses) | CI `dependencies` | PASS | Project owner |
 | SBOM | Backend | Low | CycloneDX JSON, uploaded as CI artifact | CI `backend` | PASS (backend) · FAIL (frontend, accepted: R6) | Project owner |
-| Deploy credential | Cloudflare API token | High | Token limited to *Workers Scripts: Edit* on one account (owner setup); stored in the GitHub `production` environment, which only `main` may use; given to the deploy step only; third-party actions in that job pinned to a commit | Workflow read; GitHub's public API on 2026-12-04 showed the `production` environment **without** a branch rule (F4). The token's scope is visible only to the owner | FAIL (F4) · NOT VERIFIED (token scope) · FAIL (unpinned tool dependencies, accepted: R9) | Project owner |
+| Deploy credential | Cloudflare API token | High | Token limited to *Workers Scripts: Edit* on one account (owner setup); stored in the GitHub `production` environment, which only `main` may use; given to the deploy step only; third-party actions in that job pinned to a commit | Workflow read; GitHub's public API on 2026-12-04 shows `production` limited to `main` (F4). Token scope and where the secrets are stored are visible only to the owner | PASS (branch rule) · NOT VERIFIED (token scope, secret location) · FAIL (unpinned tool dependencies, accepted: R9) | Project owner |
 | List query abuse (injection through `sort`/`q`, oversized pages, wildcard scans) | `GET /api/vehicles` | Medium | `sort` is an allow-list (never a field name from the client), `size` ≤ 100, `q` ≤ 30 characters, `%`/`_` escaped, every value bound as a query parameter, bad values → `400` with fixed messages (no class or SQL names) | `VehicleSearchTests` (H2); also run by hand on MySQL 8.4.9 (2026-12-03, scratch instance); mutation check: removing the escaping fails `searchTreatsWildcardCharactersLiterally` | PASS | Project owner |
 | Lost updates / concurrent edits | Vehicle `PUT` | Medium | Optimistic locking: `version` column; `PUT` must send the version it read; stale or missing → `409 STALE_VERSION`; the database re-checks at write time | `VehicleServiceTests` (3), `VehicleControllerTests.staleVersion…`, `VehicleRepositoryTests.databaseRefusesASaveMadeFromAnOlderVersion` (real H2), stale `409` by hand on MySQL | PASS | Project owner |
 | Mass assignment / over-posting | Vehicle writes | Medium | The request record lists every accepted field; `id` and `version` are never copied onto the entity from the body (`version` is only compared) | `VehicleRequest`, `VehicleControllerTests` | PASS | Project owner |
@@ -87,7 +87,7 @@ Status: **PASS** verified by a test or by reading the code/configuration · **FA
 | **Medium / Low** | MEDIUM/LOW CVEs, HIGH without a fix yet | Does not block. Dependabot PR or next planned update. |
 
 Enforcement: CI fails the job → branch protection blocks the merge → Render "Auto-Deploy: After CI Checks Pass"
-blocks the deploy (both settings: see README → Deployment). **Branch protection is currently off (F5)**, so nothing blocks a merge.
+blocks the deploy (both settings: see README → Deployment). Branch protection: the `checks` ruleset on `main`, verified active on 2026-12-04 (F5).
 **No finding is suppressed** (`.trivyignore`, CodeQL dismissal) without an entry under *Accepted risks* naming the
 finding, the reason, the owner and a review date.
 
@@ -112,14 +112,12 @@ finding, the reason, the owner and a review date.
 | F2 | Two people editing one vehicle could silently overwrite each other | Medium (integrity) | `PUT` replaced the whole record with no check of what the editor had read | Optimistic locking (see matrix) | A form open for a long time shows a clear "someone else changed this vehicle" message; the user must reload |
 | F3 | Masked driver details could have been recovered through search | Medium | Found while writing the viewer test, **before release**: the first design let every signed-in user's search match licence numbers ("contains"), so a viewer could find a hidden number by guessing it character by character | A non-admin's search covers names only (`DriverSpecifications`); sorting by phone or licence number is not offered. The test fails if this is reverted (mutation-checked) | None known |
 
-## Findings open (2026-12-04)
+## Findings fixed (2026-12-04, repository settings)
 
-Both are repository settings only the owner can change. Exploiting F4 needs write access to the repository.
-
-| ID | Finding | Severity | Root cause and impact | Smallest fix | How it will be verified |
+| ID | Finding | Severity | Root cause and impact | Fix and evidence | Residual risk |
 |---|---|---|---|---|---|
-| F4 | The `production` environment has no deployment branch rule | Medium | The first deploy run created the environment with no rules. A workflow on **any** branch of this repository can name it and read the Cloudflare token | Settings → Environments → `production` → Deployment branches and tags → Selected branches → `main`. Also confirm both Cloudflare secrets are **environment** secrets of `production`, not repository secrets (which every workflow can read, whatever the environment allows); move them if not | The public API shows a branch policy for the environment; the owner confirms where the secrets are |
-| F5 | `main` is not protected | Medium | Never configured. Changes can be pushed or merged without passing CI, against the severity policy above | Settings → Rules (or Branches): for `main`, require a pull request with **0 approvals** (the owner merges their own) and the six CI checks, named exactly as the jobs in `ci.yml` (not the deploy job) | The public API shows the rule on `main` |
+| F4 | The `production` environment had no deployment branch rule | Medium | The first deploy run created the environment with no rules, so a workflow on any branch could name it and read the Cloudflare token (needs write access to the repository) | Deployment branches limited to `main`; confirmed by GitHub's public API at 21:16 and 21:19 UTC on 2026-12-03 | That both secrets are environment secrets (not repository secrets) rests on the owner's report; repository admins can bypass environment rules |
+| F5 | `main` was not protected | Medium | The `checks` ruleset existed but was disabled, so changes could land without passing CI | Ruleset set to Active: no deletion, no force push, the six CI checks required on an up-to-date branch; confirmed by GitHub's public API at 21:19 UTC on 2026-12-03 | No pull request is required, so a commit that already passed the checks on another branch can be pushed straight to `main` |
 
 ## Verification record (2026-12-03, this change)
 
