@@ -23,6 +23,7 @@ import com.starkgroup.vms.exception.ResourceNotFoundException;
 import com.starkgroup.vms.exception.StaleVehicleException;
 import com.starkgroup.vms.exception.UnknownCompanyException;
 import com.starkgroup.vms.repository.CompanyRepository;
+import com.starkgroup.vms.repository.MaintenanceRepository;
 import com.starkgroup.vms.repository.VehicleAssignmentRepository;
 import com.starkgroup.vms.repository.VehicleRepository;
 import com.starkgroup.vms.repository.VehicleSpecifications;
@@ -35,13 +36,15 @@ public class VehicleService {
 	private final VehicleRepository repository;
 	private final CompanyRepository companies;
 	private final VehicleAssignmentRepository assignments;
+	private final MaintenanceRepository maintenance;
 	private final AuditLog audit;
 
 	public VehicleService(VehicleRepository repository, CompanyRepository companies, VehicleAssignmentRepository assignments,
-			AuditLog audit) {
+			MaintenanceRepository maintenance, AuditLog audit) {
 		this.repository = repository;
 		this.companies = companies;
 		this.assignments = assignments;
+		this.maintenance = maintenance;
 		this.audit = audit;
 	}
 
@@ -105,13 +108,20 @@ public class VehicleService {
 
 	public void delete(Long id) {
 		Vehicle vehicle = getVehicle(id);
-		// A vehicle that has ever had a driver is part of someone's history: retire it (Inactive) instead of deleting.
+		// A vehicle with history (drivers or maintenance) is retired (Inactive), never deleted.
 		if (assignments.existsByVehicleId(id)) {
-			throw new ConflictException("VEHICLE_HAS_HISTORY",
-					"Vehicle " + vehicle.getVehicleNumber() + " has assignment history and cannot be deleted. Set it to Inactive instead.");
+			throw hasHistory(vehicle, "assignment");
+		}
+		if (maintenance.existsByVehicleId(id)) {
+			throw hasHistory(vehicle, "maintenance");
 		}
 		repository.delete(vehicle);
 		audit.record("DELETE", "vehicle", id);
+	}
+
+	private static ConflictException hasHistory(Vehicle vehicle, String kind) {
+		return new ConflictException("VEHICLE_HAS_HISTORY", "Vehicle " + vehicle.getVehicleNumber() + " has " + kind
+				+ " history and cannot be deleted. Set it to Inactive instead.");
 	}
 
 	/** The company as the list spells it. The foreign key on vehicles.company is the final guard. */

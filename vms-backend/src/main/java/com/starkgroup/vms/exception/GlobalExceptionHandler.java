@@ -80,7 +80,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return problem;
 	}
 
-	/** Conflicts raised with their own code (drivers, assignments). */
+	@ExceptionHandler(InvalidFieldException.class)
+	public ProblemDetail handleInvalidField(InvalidFieldException ex) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Validation failed");
+		problem.setProperty("errors", Map.of(ex.getField(), ex.getMessage()));
+		return problem;
+	}
+
+	/** Conflicts raised with their own code (drivers, assignments, maintenance). */
 	@ExceptionHandler(ConflictException.class)
 	public ProblemDetail handleConflict(ConflictException ex) {
 		return conflict(ex.getMessage(), ex.getCode());
