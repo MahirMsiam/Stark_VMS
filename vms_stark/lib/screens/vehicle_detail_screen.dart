@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app.dart';
 import '../data/assignment_repository.dart';
 import '../data/driver_repository.dart';
+import '../data/maintenance_repository.dart';
 import '../data/vehicle_repository.dart';
 import '../models/vehicle.dart';
 import '../theme/app_theme.dart';
@@ -11,25 +12,29 @@ import '../widgets/assign_driver_dialog.dart';
 import '../widgets/assignment_history.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/detail_field.dart';
+import '../widgets/maintenance_section.dart';
 import '../widgets/page_header.dart';
 import '../widgets/record_loader.dart';
 import '../widgets/responsive_grid.dart';
 import '../widgets/vehicle_badges.dart';
 
 /// One vehicle's page (`/vehicles/{id}`): its details, its driver (assign, change, unassign) and the assignment
-/// history, with Edit and Delete. Loads by id, so it works after a refresh. Documents and maintenance get sections here.
+/// history, and its maintenance, with Edit and Delete. Loads by id, so it works after a refresh. Documents get a section
+/// here too.
 class VehicleDetailScreen extends StatelessWidget {
   const VehicleDetailScreen({
     super.key,
     required this.vehicles,
     required this.drivers,
     required this.assignments,
+    required this.maintenance,
     required this.id,
   });
 
   final VehicleRepository vehicles;
   final DriverRepository drivers;
   final AssignmentRepository assignments;
+  final MaintenanceRepository maintenance;
   final int id;
 
   @override
@@ -38,8 +43,8 @@ class VehicleDetailScreen extends StatelessWidget {
         noun: 'vehicle',
         backLabel: 'Back to vehicles',
         backRoute: AppRoutes.vehicles,
-        builder: (vehicle) =>
-            _VehicleDetail(vehicles: vehicles, drivers: drivers, assignments: assignments, vehicle: vehicle),
+        builder: (vehicle) => _VehicleDetail(
+            vehicles: vehicles, drivers: drivers, assignments: assignments, maintenance: maintenance, vehicle: vehicle),
       );
 }
 
@@ -48,12 +53,14 @@ class _VehicleDetail extends StatefulWidget {
     required this.vehicles,
     required this.drivers,
     required this.assignments,
+    required this.maintenance,
     required this.vehicle,
   });
 
   final VehicleRepository vehicles;
   final DriverRepository drivers;
   final AssignmentRepository assignments;
+  final MaintenanceRepository maintenance;
   final Vehicle vehicle;
 
   @override
@@ -118,7 +125,14 @@ class _VehicleDetailState extends State<_VehicleDetail> {
     );
   }
 
-  /// Runs an assign or unassign and shows the result. On failure nothing on the page changes.
+  /// The ordinary vehicle update with only the status changed, so status keeps one writer and its checks.
+  Future<void> _setToMaintenance() => _change(
+        () => widget.vehicles.update(_vehicle.copyWith(status: VehicleStatus.maintenance)),
+        done: 'Record saved. ${_vehicle.vehicleNumber} is now in Maintenance',
+        failed: 'The record was saved, but the vehicle status was not changed.',
+      );
+
+  /// Runs a change to the vehicle and shows the result. On failure nothing on the page changes.
   Future<void> _change(Future<Vehicle> Function() request, {required String done, required String failed}) async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
@@ -191,6 +205,8 @@ class _VehicleDetailState extends State<_VehicleDetail> {
           ),
           const SizedBox(height: AppSpacing.lg),
           _driverCard(v),
+          const SizedBox(height: AppSpacing.lg),
+          MaintenanceSection(maintenance: widget.maintenance, vehicle: v, onSetToMaintenance: _setToMaintenance),
         ],
       ),
     );

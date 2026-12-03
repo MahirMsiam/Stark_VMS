@@ -4,6 +4,7 @@ import 'auth/auth_service.dart';
 import 'data/assignment_repository.dart';
 import 'data/company_repository.dart';
 import 'data/driver_repository.dart';
+import 'data/maintenance_repository.dart';
 import 'data/vehicle_repository.dart';
 import 'models/driver.dart';
 import 'models/vehicle.dart';
@@ -51,6 +52,7 @@ class VmsApp extends StatefulWidget {
     required this.companies,
     required this.drivers,
     required this.assignments,
+    required this.maintenance,
   });
 
   /// Injected by main() (or a test), then handed to the screens that need them.
@@ -59,6 +61,7 @@ class VmsApp extends StatefulWidget {
   final CompanyRepository companies;
   final DriverRepository drivers;
   final AssignmentRepository assignments;
+  final MaintenanceRepository maintenance;
 
   @override
   State<VmsApp> createState() => _VmsAppState();
@@ -140,7 +143,12 @@ class _VmsAppState extends State<VmsApp> {
           builder: (vehicle) => VehicleFormScreen(vehicles: vehicles, companies: widget.companies, vehicle: vehicle),
         );
       case (final id, false):
-        return VehicleDetailScreen(vehicles: vehicles, drivers: drivers, assignments: widget.assignments, id: id);
+        return VehicleDetailScreen(
+            vehicles: vehicles,
+            drivers: drivers,
+            assignments: widget.assignments,
+            maintenance: widget.maintenance,
+            id: id);
       case null:
         break;
     }

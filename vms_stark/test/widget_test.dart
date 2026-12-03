@@ -8,16 +8,20 @@ import 'package:vms_stark/auth/auth_service.dart';
 import 'package:vms_stark/data/assignment_repository.dart';
 import 'package:vms_stark/data/company_repository.dart';
 import 'package:vms_stark/data/driver_repository.dart';
+import 'package:vms_stark/data/maintenance_repository.dart';
 import 'package:vms_stark/data/vehicle_repository.dart';
+import 'package:vms_stark/models/maintenance.dart';
 import 'package:vms_stark/models/vehicle.dart';
 import 'package:vms_stark/models/vehicle_query.dart';
 import 'package:vms_stark/widgets/licence_badge.dart';
+import 'package:vms_stark/widgets/service_due_badge.dart';
 import 'package:vms_stark/widgets/stat_card.dart';
 
 import 'support/fake_auth_service.dart';
 import 'support/fake_assignment_repository.dart';
 import 'support/fake_company_repository.dart';
 import 'support/fake_driver_repository.dart';
+import 'support/fake_maintenance_repository.dart';
 import 'support/fake_vehicle_repository.dart';
 
 /// Each test gets its own fresh repository and auth, so tests never depend on each other.
@@ -30,6 +34,7 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
     CompanyRepository? companies,
     DriverRepository? drivers,
     AssignmentRepository? assignments,
+    MaintenanceRepository? maintenance,
     AuthService? auth}) async {
   tester.view.physicalSize = size; // desktop-sized window by default
   tester.view.devicePixelRatio = 1;
@@ -46,6 +51,7 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
       vehicles: vehicles,
       companies: companies ?? FakeCompanyRepository(),
       drivers: driverRepository,
+      maintenance: maintenance ?? FakeMaintenanceRepository(),
       assignments: assignments ??
           // Assignments change vehicles and drivers together, so the default one shares the fakes in use.
           FakeAssignmentRepository(
@@ -187,6 +193,51 @@ class _FailingRepository implements VehicleRepository {
   Future<Vehicle> update(Vehicle vehicle) => Future.error(Exception('offline'));
   @override
   Future<void> delete(int id) => Future.error(Exception('offline'));
+}
+
+/// Opens the add-record dialog and fills it. The service date stays at its default (today).
+Future<void> _fillRecord(WidgetTester tester,
+    {String type = 'Oil change', String cost = '1500.50', String vendor = 'Dhaka Motors', bool nextDue = false}) async {
+  await tester.tap(find.widgetWithText(FilledButton, 'Add record'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byType(DropdownButtonFormField<MaintenanceType>));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(type).last);
+  await tester.pumpAndSettle();
+  await tester.enterText(find.widgetWithText(TextFormField, 'Cost (BDT)'), cost);
+  await tester.enterText(find.widgetWithText(TextFormField, 'Workshop or vendor'), vendor);
+  if (nextDue) {
+    await tester.ensureVisible(find.byTooltip('Choose next service date'));
+    await tester.tap(find.byTooltip('Choose next service date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK')); // the picker opens 90 days ahead
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> _press(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+/// Saving is refused until [refuse] is switched off.
+class _FlakyMaintenance extends FakeMaintenanceRepository {
+  bool refuse = false;
+  bool failLoading = false;
+
+  @override
+  Future<void> create(int vehicleId, MaintenanceRecord record) async {
+    if (refuse) throw const DataException('Service date cannot be in the future');
+    return super.create(vehicleId, record);
+  }
+
+  @override
+  Future<MaintenanceHistory> historyOfVehicle(int vehicleId, {int page = 0}) async {
+    if (failLoading) throw const DataException('Cannot reach the server.');
+    return super.historyOfVehicle(vehicleId, page: page);
+  }
 }
 
 void main() {
@@ -859,5 +910,122 @@ void main() {
 
     expect(find.textContaining('has assignment history and cannot be deleted'), findsOneWidget);
     expect(find.text('Edit'), findsWidgets); // still on the vehicle's page
+  });
+
+  // ---------------- Maintenance ----------------
+
+  testWidgets('adding a maintenance record shows it with the total and the next service', (tester) async {
+    final maintenance = FakeMaintenanceRepository();
+    final vehicles = await _pumpApp(tester, maintenance: maintenance, route: AppRoutes.vehicle(1));
+    expect(find.text('No maintenance recorded yet'), findsOneWidget);
+
+    await _fillRecord(tester, nextDue: true);
+    await _press(tester, find.widgetWithText(FilledButton, 'Save record'));
+
+    expect(find.text('Total cost: BDT 1,500.50'), findsOneWidget);
+    expect(find.text('Dhaka Motors'), findsOneWidget);
+    expect(find.textContaining('Next service: Oil change'), findsOneWidget);
+    expect(find.widgetWithText(ServiceDueBadge, 'Scheduled'), findsOneWidget);
+    expect(find.text('Maintenance record saved'), findsOneWidget);
+    // The box was not ticked: the vehicle is untouched.
+    expect((await vehicles.getById(1)).status, VehicleStatus.active);
+  });
+
+  testWidgets('ticking the box also sets the vehicle to Maintenance', (tester) async {
+    final vehicles = await _pumpApp(tester, route: AppRoutes.vehicle(1));
+
+    await _fillRecord(tester);
+    await _press(tester, find.widgetWithText(CheckboxListTile, 'Set vehicle to Maintenance'));
+    await _press(tester, find.widgetWithText(FilledButton, 'Save record'));
+
+    expect((await vehicles.getById(1)).status, VehicleStatus.maintenance);
+    expect(find.textContaining('is now in Maintenance'), findsOneWidget);
+    expect(find.textContaining('Only Active vehicles can have a driver'), findsOneWidget); // the page shows the new status
+  });
+
+  testWidgets('a status change that fails says so and keeps the record', (tester) async {
+    final maintenance = FakeMaintenanceRepository();
+    await _pumpApp(tester, repository: _StaleRepository(), maintenance: maintenance, route: AppRoutes.vehicle(1));
+
+    await _fillRecord(tester);
+    await _press(tester, find.widgetWithText(CheckboxListTile, 'Set vehicle to Maintenance'));
+    await _press(tester, find.widgetWithText(FilledButton, 'Save record'));
+
+    expect(find.textContaining('The record was saved, but the vehicle status was not changed.'), findsOneWidget);
+    expect(maintenance.recordsOf(1), hasLength(1));
+  });
+
+  testWidgets('a vehicle that is not Active is not offered the status change', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicle(3)); // already in maintenance
+
+    await _press(tester, find.widgetWithText(FilledButton, 'Add record'));
+
+    expect(find.text('Add maintenance record'), findsOneWidget);
+    expect(find.text('Set vehicle to Maintenance'), findsNothing);
+  });
+
+  testWidgets('an incomplete record is not saved and each problem is named', (tester) async {
+    final maintenance = FakeMaintenanceRepository();
+    await _pumpApp(tester, maintenance: maintenance, route: AppRoutes.vehicle(1));
+    await _press(tester, find.widgetWithText(FilledButton, 'Add record'));
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Cost (BDT)'), '1.005');
+    await _press(tester, find.widgetWithText(FilledButton, 'Save record'));
+
+    expect(find.text('Choose the type'), findsOneWidget);
+    expect(find.text('Enter an amount such as 1500 or 1500.50'), findsOneWidget);
+    expect(find.text('Enter the workshop or vendor'), findsOneWidget);
+    expect(maintenance.recordsOf(1), isEmpty);
+  });
+
+  testWidgets('a refused save keeps the dialog and what was typed', (tester) async {
+    final maintenance = _FlakyMaintenance()..refuse = true;
+    await _pumpApp(tester, maintenance: maintenance, route: AppRoutes.vehicle(1));
+
+    await _fillRecord(tester);
+    await _press(tester, find.widgetWithText(FilledButton, 'Save record'));
+
+    expect(find.text('Service date cannot be in the future'), findsOneWidget);
+    expect(find.text('Add maintenance record'), findsOneWidget);
+    expect(find.text('Dhaka Motors'), findsOneWidget);
+
+    maintenance.refuse = false;
+    await _press(tester, find.widgetWithText(FilledButton, 'Save record'));
+    expect(find.text('Add maintenance record'), findsNothing);
+    expect(maintenance.recordsOf(1), hasLength(1));
+  });
+
+  testWidgets('a record can be edited, and deleting it asks first', (tester) async {
+    final maintenance = FakeMaintenanceRepository();
+    await maintenance.create(
+        1, MaintenanceRecord(serviceDate: DateTime(2026, 1, 3), type: MaintenanceType.repair, cost: 100, vendor: 'Old Garage'));
+    await _pumpApp(tester, maintenance: maintenance, route: AppRoutes.vehicle(1));
+
+    await _press(tester, find.byTooltip('Edit Repair of 3 Jan 2026'));
+    expect(find.text('Edit maintenance record'), findsOneWidget);
+    expect(find.text('Set vehicle to Maintenance'), findsNothing); // only offered when adding
+    await tester.enterText(find.widgetWithText(TextFormField, 'Cost (BDT)'), '250');
+    await _press(tester, find.widgetWithText(FilledButton, 'Save record'));
+    expect(find.text('Total cost: BDT 250.00'), findsOneWidget);
+
+    await _press(tester, find.byTooltip('Delete Repair of 3 Jan 2026'));
+    await _press(tester, find.widgetWithText(TextButton, 'Cancel'));
+    expect(maintenance.recordsOf(1), hasLength(1));
+
+    await _press(tester, find.byTooltip('Delete Repair of 3 Jan 2026'));
+    await _press(tester, find.widgetWithText(FilledButton, 'Delete record'));
+    expect(maintenance.recordsOf(1), isEmpty);
+    expect(find.text('No maintenance recorded yet'), findsOneWidget);
+  });
+
+  testWidgets('a history that cannot load says why and can be retried', (tester) async {
+    final maintenance = _FlakyMaintenance()..failLoading = true;
+    await _pumpApp(tester, maintenance: maintenance, route: AppRoutes.vehicle(1));
+    expect(find.textContaining('Could not load the maintenance history. Cannot reach the server.'), findsOneWidget);
+
+    maintenance.failLoading = false;
+    await _press(tester, find.widgetWithText(TextButton, 'Try again'));
+
+    expect(find.text('No maintenance recorded yet'), findsOneWidget);
   });
 }

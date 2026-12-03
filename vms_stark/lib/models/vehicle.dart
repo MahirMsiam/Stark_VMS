@@ -55,14 +55,14 @@ class Vehicle {
 
   /// Factory for the saved copy (same details, new id/version) — the model stays immutable.
   /// [driver] is a getter so it can be set to null: `driver: () => null`.
-  Vehicle copyWith({int? id, int? version, DriverRef? Function()? driver}) => Vehicle(
+  Vehicle copyWith({int? id, int? version, VehicleStatus? status, DriverRef? Function()? driver}) => Vehicle(
         id: id ?? this.id,
         vehicleNumber: vehicleNumber,
         company: company,
         type: type,
         brand: brand,
         model: model,
-        status: status,
+        status: status ?? this.status,
         version: version ?? this.version,
         driver: driver != null ? driver() : this.driver,
       );
