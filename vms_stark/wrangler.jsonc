@@ -2,7 +2,7 @@
 // Keep it assets-only (no "main" script): web/_headers is not applied to responses made by Worker code.
 {
   "name": "stark-vms",
-  "compatibility_date": "2026-12-04",
+  "compatibility_date": "2026-12-01",
   "assets": { "directory": "./build/web" },
   "workers_dev": true,
   "preview_urls": false
