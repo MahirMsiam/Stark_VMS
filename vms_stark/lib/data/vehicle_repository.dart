@@ -43,7 +43,7 @@ class VehicleValidationException extends DataException {
 }
 
 /// No vehicle has this id: it was deleted, or the address is wrong (the backend answers HTTP 404).
-class VehicleNotFoundException extends DataException {
+class VehicleNotFoundException extends NotFoundException {
   const VehicleNotFoundException() : super('This vehicle no longer exists.');
 }
 

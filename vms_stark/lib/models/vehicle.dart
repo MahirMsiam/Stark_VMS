@@ -1,3 +1,5 @@
+import 'driver.dart';
+
 /// Values match the vms-backend enums (CAR, IN_USE, ...) so JSON mapping is direct.
 enum VehicleType {
   car('Car'),
@@ -32,6 +34,7 @@ class Vehicle {
     required this.model,
     required this.status,
     this.version,
+    this.driver,
   });
 
   /// Assigned by the repository when saved; null for a vehicle not saved yet.
@@ -47,8 +50,12 @@ class Vehicle {
   /// meantime is refused instead of overwritten. Null for a vehicle not saved yet.
   final int? version;
 
+  /// Who drives this vehicle now; null when nobody does.
+  final DriverRef? driver;
+
   /// Factory for the saved copy (same details, new id/version) — the model stays immutable.
-  Vehicle copyWith({int? id, int? version}) => Vehicle(
+  /// [driver] is a getter so it can be set to null: `driver: () => null`.
+  Vehicle copyWith({int? id, int? version, DriverRef? Function()? driver}) => Vehicle(
         id: id ?? this.id,
         vehicleNumber: vehicleNumber,
         company: company,
@@ -57,5 +64,6 @@ class Vehicle {
         model: model,
         status: status,
         version: version ?? this.version,
+        driver: driver != null ? driver() : this.driver,
       );
 }

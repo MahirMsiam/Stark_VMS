@@ -44,7 +44,7 @@ class ApiClient {
   Future<dynamic> get(String path) => _send('GET', path);
   Future<dynamic> post(String path, Object body) => _send('POST', path, body);
   Future<dynamic> put(String path, Object body) => _send('PUT', path, body);
-  Future<void> delete(String path) => _send('DELETE', path);
+  Future<dynamic> delete(String path) => _send('DELETE', path); // most deletes answer 204; unassign answers the vehicle
 
   /// Releases kept-alive connections. Call when the client is no longer needed.
   void close() => _http.close();

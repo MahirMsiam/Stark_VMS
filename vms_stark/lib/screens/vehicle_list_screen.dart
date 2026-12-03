@@ -11,7 +11,9 @@ import '../models/vehicle_query.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/page_header.dart';
+import '../widgets/pager_bar.dart';
 import '../widgets/responsive_grid.dart';
 import '../widgets/stat_card.dart';
 import '../widgets/vehicle_badges.dart';
@@ -232,7 +234,12 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
       children: [
         _buildTable(page.items),
         const Divider(),
-        _buildPager(page),
+        PagerBar(
+          page: page,
+          noun: 'vehicles',
+          busy: _loading,
+          onPage: (n) => _apply(_query.copyWith(page: n)),
+        ),
       ],
     );
   }
@@ -347,7 +354,6 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
 
   /// Two cases: the fleet is empty, or the filters hide everything.
   Widget _buildEmptyState({required bool fleetIsEmpty}) {
-    final text = Theme.of(context).textTheme;
     final filters = [
       if (_query.text.trim().isNotEmpty) '"${_query.text.trim()}"',
       if (_query.status != null) 'status ${_query.status!.label}',
@@ -355,79 +361,23 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
       if (_query.company != null) 'company ${_query.company}',
     ].join(' with ');
 
-    final (icon, title, message, action) = fleetIsEmpty
-        ? (
-            Icons.directions_car_outlined,
-            'No vehicles registered yet',
-            'Register your first vehicle to start the fleet registry.',
-            _registerButton(),
+    return fleetIsEmpty
+        ? EmptyState(
+            icon: Icons.directions_car_outlined,
+            title: 'No vehicles registered yet',
+            message: 'Register your first vehicle to start the fleet registry.',
+            action: _registerButton(),
           )
-        : (
-            Icons.search_off,
-            'No matching vehicles',
-            'Nothing matches $filters. Try a different search or clear the filters.',
-            OutlinedButton.icon(
+        : EmptyState(
+            icon: Icons.search_off,
+            title: 'No matching vehicles',
+            message: 'Nothing matches $filters. Try a different search or clear the filters.',
+            action: OutlinedButton.icon(
               onPressed: _clearFilters,
               icon: const Icon(Icons.close),
               label: const Text('Clear filters'),
             ),
           );
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl, horizontal: AppSpacing.lg),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: const BoxDecoration(
-                  color: AppTheme.surfaceMuted,
-                  shape: BoxShape.circle,
-                ),
-                child: ExcludeSemantics(child: Icon(icon, size: 32, color: AppTheme.navyLight)),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(title, style: text.titleMedium),
-              const SizedBox(height: AppSpacing.xs),
-              Text(message,
-                  textAlign: TextAlign.center,
-                  style: text.bodyMedium?.copyWith(color: AppTheme.slate)),
-              const SizedBox(height: AppSpacing.lg),
-              action,
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// "Showing 21–25 of 25 vehicles" with previous / next buttons.
-  Widget _buildPager(VehiclePage page) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              'Showing ${page.firstRow}–${page.lastRow} of ${page.totalItems} vehicles',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.slate),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Previous page',
-            icon: const Icon(Icons.chevron_left),
-            onPressed: page.hasPrevious && !_loading ? () => _apply(_query.copyWith(page: page.page - 1)) : null,
-          ),
-          IconButton(
-            tooltip: 'Next page',
-            icon: const Icon(Icons.chevron_right),
-            onPressed: page.hasNext && !_loading ? () => _apply(_query.copyWith(page: page.page + 1)) : null,
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _buildTable(List<Vehicle> vehicles) {
@@ -452,6 +402,7 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
                   label: Text(heading),
                   onSort: (_, ascending) => _sortBy(_sortFields[i], ascending),
                 ),
+              const DataColumn(label: Text('DRIVER')),
               const DataColumn(label: Text('ACTIONS')),
             ],
             rows: [
@@ -481,6 +432,7 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
                     DataCell(VehicleTypeLabel(type: v.type)),
                     DataCell(Text(v.brand)),
                     DataCell(Text(v.model)),
+                    DataCell(Text(v.driver?.fullName ?? '—')),
                     DataCell(Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

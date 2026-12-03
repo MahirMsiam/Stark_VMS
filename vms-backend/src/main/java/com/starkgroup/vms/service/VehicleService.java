@@ -17,11 +17,13 @@ import com.starkgroup.vms.dto.VehicleSearch;
 import com.starkgroup.vms.dto.VehicleSummary;
 import com.starkgroup.vms.entity.Vehicle;
 import com.starkgroup.vms.entity.VehicleStatus;
+import com.starkgroup.vms.exception.ConflictException;
 import com.starkgroup.vms.exception.DuplicateVehicleNumberException;
 import com.starkgroup.vms.exception.ResourceNotFoundException;
 import com.starkgroup.vms.exception.StaleVehicleException;
 import com.starkgroup.vms.exception.UnknownCompanyException;
 import com.starkgroup.vms.repository.CompanyRepository;
+import com.starkgroup.vms.repository.VehicleAssignmentRepository;
 import com.starkgroup.vms.repository.VehicleRepository;
 import com.starkgroup.vms.repository.VehicleSpecifications;
 
@@ -32,11 +34,14 @@ public class VehicleService {
 
 	private final VehicleRepository repository;
 	private final CompanyRepository companies;
+	private final VehicleAssignmentRepository assignments;
 	private final AuditLog audit;
 
-	public VehicleService(VehicleRepository repository, CompanyRepository companies, AuditLog audit) {
+	public VehicleService(VehicleRepository repository, CompanyRepository companies, VehicleAssignmentRepository assignments,
+			AuditLog audit) {
 		this.repository = repository;
 		this.companies = companies;
+		this.assignments = assignments;
 		this.audit = audit;
 	}
 
@@ -84,6 +89,9 @@ public class VehicleService {
 		if (request.version() == null || request.version() != vehicle.getVersion()) {
 			throw new StaleVehicleException(id);
 		}
+		if (request.status() == VehicleStatus.INACTIVE && vehicle.getDriver() != null) {
+			throw new ConflictException("VEHICLE_HAS_DRIVER", "Unassign the driver before setting the vehicle to Inactive");
+		}
 		String number = request.vehicleNumber(); // already normalized by VehicleRequest
 		String company = listedCompany(request.company());
 		if (repository.existsByVehicleNumberAndIdNot(number, id)) {
@@ -96,7 +104,13 @@ public class VehicleService {
 	}
 
 	public void delete(Long id) {
-		repository.delete(getVehicle(id));
+		Vehicle vehicle = getVehicle(id);
+		// A vehicle that has ever had a driver is part of someone's history: retire it (Inactive) instead of deleting.
+		if (assignments.existsByVehicleId(id)) {
+			throw new ConflictException("VEHICLE_HAS_HISTORY",
+					"Vehicle " + vehicle.getVehicleNumber() + " has assignment history and cannot be deleted. Set it to Inactive instead.");
+		}
+		repository.delete(vehicle);
 		audit.record("DELETE", "vehicle", id);
 	}
 

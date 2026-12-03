@@ -2,9 +2,11 @@ package com.starkgroup.vms.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -214,6 +216,88 @@ class AuthSecurityTests {
 						 "brand":"Toyota","model":"Premio","status":"ACTIVE"}"""))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.detail").value("You do not have permission to do this"));
+	}
+
+	private static final String DRIVER_BODY = """
+			{"fullName":"Rahim Uddin","phone":"+8801711123456","licenceNumber":"DK-0123456","licenceExpiry":"2028-05-01",
+			 "status":"ACTIVE","address":"House 1, Road 2, Dhaka","version":0}""";
+
+	@Test
+	void driverEndpointsRequireAToken() throws Exception {
+		mvc.perform(get("/api/drivers")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/drivers/1")).andExpect(status().isUnauthorized());
+		mvc.perform(post("/api/drivers").contentType(MediaType.APPLICATION_JSON).content(DRIVER_BODY))
+				.andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void viewerSeesMaskedDriverDetailsAndCannotChangeDrivers() throws Exception {
+		String admin = "Bearer " + token();
+		String location = mvc.perform(post("/api/drivers").header(HttpHeaders.AUTHORIZATION, admin)
+				.contentType(MediaType.APPLICATION_JSON).content(DRIVER_BODY))
+				.andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location");
+		users.save(AppUser.create("viewer@test.local", passwordEncoder.encode(PASSWORD), Role.VIEWER));
+		String body = login("viewer@test.local", PASSWORD).andReturn().getResponse().getContentAsString();
+		String viewer = "Bearer " + body.replaceAll(".*\"accessToken\":\"([^\"]+)\".*", "$1");
+
+		// The same driver: full details for an admin, masked for a viewer, on the list and on the single read.
+		mvc.perform(get(location).header(HttpHeaders.AUTHORIZATION, admin))
+				.andExpect(jsonPath("$.phone").value("+8801711123456")).andExpect(jsonPath("$.address").value("House 1, Road 2, Dhaka"));
+		mvc.perform(get(location).header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.fullName").value("Rahim Uddin"))
+				.andExpect(jsonPath("$.phone").value("•••• 3456"))
+				.andExpect(jsonPath("$.licenceNumber").value("•••• 3456"))
+				.andExpect(jsonPath("$.address").doesNotExist())
+				.andExpect(jsonPath("$.licenceStatus").value("VALID"));
+		mvc.perform(get("/api/drivers").header(HttpHeaders.AUTHORIZATION, viewer))
+				.andExpect(jsonPath("$.items[0].phone").value("•••• 3456"))
+				.andExpect(jsonPath("$.items[0].address").doesNotExist());
+		// Masking must not be undone by searching: a viewer's search covers names only, so hidden licence numbers
+		// cannot be found by guessing. An admin's search does cover them.
+		mvc.perform(get("/api/drivers?q=DK-0123456").header(HttpHeaders.AUTHORIZATION, viewer))
+				.andExpect(jsonPath("$.totalItems").value(0));
+		mvc.perform(get("/api/drivers?q=DK-0123456").header(HttpHeaders.AUTHORIZATION, admin))
+				.andExpect(jsonPath("$.totalItems").value(1));
+		mvc.perform(get("/api/drivers?q=rahim").header(HttpHeaders.AUTHORIZATION, viewer))
+				.andExpect(jsonPath("$.totalItems").value(1));
+		mvc.perform(post("/api/drivers").header(HttpHeaders.AUTHORIZATION, viewer).contentType(MediaType.APPLICATION_JSON)
+				.content(DRIVER_BODY)).andExpect(status().isForbidden());
+		mvc.perform(put(location).header(HttpHeaders.AUTHORIZATION, viewer).contentType(MediaType.APPLICATION_JSON)
+				.content(DRIVER_BODY)).andExpect(status().isForbidden());
+		mvc.perform(delete(location).header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isForbidden());
+	}
+
+	@Test
+	void assignmentEndpointsRequireAToken() throws Exception {
+		mvc.perform(put("/api/vehicles/1/driver").contentType(MediaType.APPLICATION_JSON).content("{\"driverId\":1,\"vehicleVersion\":0}"))
+				.andExpect(status().isUnauthorized());
+		mvc.perform(delete("/api/vehicles/1/driver").param("vehicleVersion", "0")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/vehicles/1/assignments")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/drivers/1/assignments")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void viewerCanReadAssignmentHistoryButCannotAssignOrUnassign() throws Exception {
+		String admin = "Bearer " + token();
+		String vehicle = mvc.perform(post("/api/vehicles").header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"vehicleNumber":"VIEW-0002","company":"Stark Motors","type":"CAR","brand":"Toyota","model":"Premio","status":"ACTIVE"}"""))
+				.andReturn().getResponse().getHeader("Location");
+		String driver = mvc.perform(post("/api/drivers").header(HttpHeaders.AUTHORIZATION, admin)
+				.contentType(MediaType.APPLICATION_JSON).content(DRIVER_BODY)).andReturn().getResponse().getHeader("Location");
+		users.save(AppUser.create("viewer@test.local", passwordEncoder.encode(PASSWORD), Role.VIEWER));
+		String body = login("viewer@test.local", PASSWORD).andReturn().getResponse().getContentAsString();
+		String viewer = "Bearer " + body.replaceAll(".*\"accessToken\":\"([^\"]+)\".*", "$1");
+		String driverId = driver.substring(driver.lastIndexOf('/') + 1);
+
+		mvc.perform(put(vehicle + "/driver").header(HttpHeaders.AUTHORIZATION, viewer).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"driverId\":" + driverId + ",\"vehicleVersion\":0}")).andExpect(status().isForbidden());
+		mvc.perform(delete(vehicle + "/driver").header(HttpHeaders.AUTHORIZATION, viewer).param("vehicleVersion", "0"))
+				.andExpect(status().isForbidden());
+		mvc.perform(get(vehicle + "/assignments").header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isOk());
+		mvc.perform(get(driver + "/assignments").header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isOk());
+		// Nothing a viewer tried changed anything.
+		mvc.perform(get(vehicle).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(jsonPath("$.driver").doesNotExist());
 	}
 
 	@Test

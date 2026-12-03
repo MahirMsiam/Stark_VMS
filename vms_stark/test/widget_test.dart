@@ -5,14 +5,19 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:vms_stark/app.dart';
 import 'package:vms_stark/auth/auth_service.dart';
+import 'package:vms_stark/data/assignment_repository.dart';
 import 'package:vms_stark/data/company_repository.dart';
+import 'package:vms_stark/data/driver_repository.dart';
 import 'package:vms_stark/data/vehicle_repository.dart';
 import 'package:vms_stark/models/vehicle.dart';
 import 'package:vms_stark/models/vehicle_query.dart';
+import 'package:vms_stark/widgets/licence_badge.dart';
 import 'package:vms_stark/widgets/stat_card.dart';
 
 import 'support/fake_auth_service.dart';
+import 'support/fake_assignment_repository.dart';
 import 'support/fake_company_repository.dart';
+import 'support/fake_driver_repository.dart';
 import 'support/fake_vehicle_repository.dart';
 
 /// Each test gets its own fresh repository and auth, so tests never depend on each other.
@@ -23,6 +28,8 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
     Size size = const Size(1400, 900),
     VehicleRepository? repository,
     CompanyRepository? companies,
+    DriverRepository? drivers,
+    AssignmentRepository? assignments,
     AuthService? auth}) async {
   tester.view.physicalSize = size; // desktop-sized window by default
   tester.view.devicePixelRatio = 1;
@@ -33,10 +40,17 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
     addTearDown(tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
   }
   final vehicles = repository ?? FakeVehicleRepository();
+  final driverRepository = drivers ?? FakeDriverRepository();
   await tester.pumpWidget(VmsApp(
       auth: auth ?? FakeAuthService(signedIn: true),
       vehicles: vehicles,
-      companies: companies ?? FakeCompanyRepository()));
+      companies: companies ?? FakeCompanyRepository(),
+      drivers: driverRepository,
+      assignments: assignments ??
+          // Assignments change vehicles and drivers together, so the default one shares the fakes in use.
+          FakeAssignmentRepository(
+              vehicles is FakeVehicleRepository ? vehicles : FakeVehicleRepository(),
+              driverRepository is FakeDriverRepository ? driverRepository : FakeDriverRepository())));
   await tester.pumpAndSettle();
   if (route != null) {
     tester
@@ -122,6 +136,42 @@ bool _above(WidgetTester tester, String upper, String lower) =>
 
 int _statValue(WidgetTester tester, String label) =>
     tester.widget<StatCard>(find.byWidgetPredicate((w) => w is StatCard && w.label == label)).value;
+
+
+/// A vehicle repository that refuses to delete, the way the server does for a vehicle with assignment history.
+class _VehiclesWithHistory extends FakeVehicleRepository {
+  @override
+  Future<void> delete(int id) async => throw const DataException(
+      'Vehicle DHAKA METRO-GA-11-2345 has assignment history and cannot be deleted. Set it to Inactive instead.');
+}
+
+/// Every assignment is refused, as when another admin got the driver first.
+class _RefusingAssignments extends FakeAssignmentRepository {
+  _RefusingAssignments(super.vehicles, super.drivers);
+
+  @override
+  Future<Vehicle> assign({required int vehicleId, required int driverId, required int? vehicleVersion}) async =>
+      throw AssignmentRefusedException('DRIVER_ALREADY_ASSIGNED',
+          'Salma Begum already drives vehicle CHATTA METRO-GA-14-1022. Unassign them there first.');
+}
+
+/// A vehicle page with the shared fakes, so assignments made in the test show up everywhere.
+Future<(FakeVehicleRepository, FakeDriverRepository, FakeAssignmentRepository)> _pumpFleet(WidgetTester tester,
+    {required String route}) async {
+  final vehicles = FakeVehicleRepository();
+  final drivers = FakeDriverRepository();
+  final assignments = FakeAssignmentRepository(vehicles, drivers);
+  await _pumpApp(tester, repository: vehicles, drivers: drivers, assignments: assignments, route: route);
+  return (vehicles, drivers, assignments);
+}
+
+/// Opens the assign dialog on the vehicle page and picks a driver by name.
+Future<void> _assignThroughDialog(WidgetTester tester, String buttonLabel, String driverName) async {
+  await tester.tap(find.widgetWithText(FilledButton, buttonLabel));
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(ListTile, driverName));
+  await tester.pumpAndSettle();
+}
 
 /// A repository whose every call fails, to test error states.
 class _FailingRepository implements VehicleRepository {
@@ -536,5 +586,278 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Showing 1–1 of 1 vehicles'), findsOneWidget);
     expect(find.text('SYLHET-HA-12-5508'), findsOneWidget);
+  });
+
+  // ---------------- Drivers ----------------
+
+  testWidgets('the drivers list shows licence status as text, not colour alone', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.drivers);
+
+    Finder badge(String text) => find.descendant(of: find.byType(LicenceBadge), matching: find.text(text));
+    expect(badge('Expired'), findsOneWidget);
+    expect(badge('Expiring soon'), findsOneWidget);
+    expect(badge('Valid'), findsNWidgets(2));
+    expect(find.text('Rahim Uddin'), findsOneWidget);
+  });
+
+  testWidgets('the licence filter narrows the drivers list', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.drivers);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Expired'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rahim Uddin'), findsOneWidget);
+    expect(find.text('Karim Mia'), findsNothing);
+  });
+
+  testWidgets('the sidebar opens the drivers list', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicles);
+
+    await tester.tap(find.text('Drivers'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rahim Uddin'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Register driver'), findsOneWidget);
+  });
+
+  testWidgets('register driver validates, takes a picked date, and saves', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.newDriver);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Register driver'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter the full name'), findsOneWidget);
+    expect(find.text('Enter the phone number'), findsOneWidget);
+    expect(find.text('Enter the licence number'), findsOneWidget);
+    expect(find.text('Choose the licence expiry date'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Full name'), 'Nasima Akter');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Phone'), '+880 1711-999888');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Licence number'), 'dk 7777');
+    await tester.tap(find.byTooltip('Choose licence expiry date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Register driver'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Nasima Akter'), findsOneWidget); // back on the list, from the repository
+  });
+
+  testWidgets('a duplicate licence number shows under the licence field and keeps the form', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.newDriver);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Full name'), 'Nasima Akter');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Phone'), '01711999888');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Licence number'), ' dk 1002 '); // karim's, other spelling
+    await tester.tap(find.byTooltip('Choose licence expiry date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Register driver'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('DK1002 is already registered'), findsOneWidget);
+    expect(find.text('Register Driver'), findsWidgets); // still on the form
+  });
+
+  testWidgets('refreshing on a driver address opens that driver with nothing underneath', (tester) async {
+    await _pumpApp(tester, url: '/drivers/3');
+
+    expect(find.text('Salma Begum'), findsWidgets);
+    expect(tester.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
+  });
+
+  testWidgets('the driver edit address loads the driver by id', (tester) async {
+    await _pumpApp(tester, url: '/drivers/2/edit');
+
+    expect(find.text('Edit Driver'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Karim Mia'), findsOneWidget);
+  });
+
+  testWidgets('a driver address that does not exist says so and leads back', (tester) async {
+    await _pumpApp(tester, url: '/drivers/999');
+
+    expect(find.text('Driver not found'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Back to drivers'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Showing'), findsOneWidget);
+  });
+
+  testWidgets('saving a driver edit returns to the detail page with the new values', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.editDriver(3));
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Address'), 'Flat 4B, Dhanmondi');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit Driver'), findsNothing);
+    expect(find.text('Flat 4B, Dhanmondi'), findsOneWidget);
+  });
+
+  testWidgets('deleting from the driver page returns to the list without that driver', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.driver(4));
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Jamal Hossain'), findsNothing);
+    expect(find.text('Rahim Uddin'), findsOneWidget);
+  });
+
+  // ---------------- Assignment ----------------
+
+  testWidgets('a vehicle without a driver shows that and offers to assign one', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicle(1));
+
+    expect(find.text('No driver assigned'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Assign driver'), findsOneWidget);
+    expect(find.text('No assignments yet'), findsOneWidget);
+  });
+
+  testWidgets('a vehicle that is not Active cannot be given a driver, and says why', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicle(3)); // vehicle 3 is in maintenance
+
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Assign driver')).onPressed, isNull);
+    expect(find.textContaining('Only Active vehicles can have a driver'), findsOneWidget);
+  });
+
+  testWidgets('the assign dialog offers active drivers, disables expired licences, and saves the choice', (tester) async {
+    await _pumpFleet(tester, route: AppRoutes.vehicle(1));
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Assign driver'));
+    await tester.pumpAndSettle();
+    expect(find.text('Salma Begum'), findsOneWidget);
+    expect(find.text('Jamal Hossain'), findsNothing); // inactive drivers are not offered
+    final expired = tester.widget<ListTile>(find.widgetWithText(ListTile, 'Rahim Uddin'));
+    expect(expired.enabled, isFalse);
+    expect(find.text('Licence expired'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ListTile, 'Salma Begum'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No driver assigned'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Change driver'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Unassign'), findsOneWidget);
+    expect(find.text('Current'), findsOneWidget); // the history row of the open assignment
+  });
+
+  testWidgets('changing the driver closes the old assignment into the history', (tester) async {
+    await _pumpFleet(tester, route: AppRoutes.vehicle(1));
+    await _assignThroughDialog(tester, 'Assign driver', 'Salma Begum');
+
+    await _assignThroughDialog(tester, 'Change driver', 'Karim Mia');
+
+    expect(find.text('Current'), findsOneWidget);
+    // Both drivers are in the history table; only the new one is "Current".
+    expect(find.descendant(of: find.byType(DataTable), matching: find.text('Salma Begum')), findsOneWidget);
+    expect(find.descendant(of: find.byType(DataTable), matching: find.text('Karim Mia')), findsOneWidget);
+  });
+
+  testWidgets('a driver who already drives another vehicle is disabled in the dialog', (tester) async {
+    final (_, _, assignments) = await _pumpFleet(tester, route: AppRoutes.vehicle(1));
+    await assignments.assign(vehicleId: 2, driverId: 3, vehicleVersion: 0); // Salma drives vehicle 2
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Assign driver'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Salma Begum')).enabled, isFalse);
+    expect(find.textContaining('Drives DHAKA METRO-KHA-12-8890'), findsOneWidget);
+  });
+
+  testWidgets('a refused assignment explains why and changes nothing', (tester) async {
+    final vehicles = FakeVehicleRepository();
+    final drivers = FakeDriverRepository();
+    await _pumpApp(tester,
+        repository: vehicles,
+        drivers: drivers,
+        assignments: _RefusingAssignments(vehicles, drivers),
+        route: AppRoutes.vehicle(1));
+
+    await _assignThroughDialog(tester, 'Assign driver', 'Salma Begum');
+
+    expect(find.textContaining('Salma Begum already drives vehicle CHATTA METRO-GA-14-1022'), findsOneWidget);
+    expect(find.text('No driver assigned'), findsOneWidget);
+  });
+
+  testWidgets('unassigning asks first, then removes the driver and keeps the history', (tester) async {
+    await _pumpFleet(tester, route: AppRoutes.vehicle(1));
+    await _assignThroughDialog(tester, 'Assign driver', 'Salma Begum');
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Unassign'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unassign driver?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Unassign'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No driver assigned'), findsOneWidget);
+    expect(find.text('Current'), findsNothing); // the row is closed...
+    expect(find.descendant(of: find.byType(DataTable), matching: find.text('Salma Begum')), findsOneWidget); // ...but kept
+  });
+
+  testWidgets('the driver page links to the vehicle they drive', (tester) async {
+    final vehicles = FakeVehicleRepository();
+    final drivers = FakeDriverRepository();
+    final assignments = FakeAssignmentRepository(vehicles, drivers);
+    await assignments.assign(vehicleId: 1, driverId: 2, vehicleVersion: 0);
+    await _pumpApp(tester, repository: vehicles, drivers: drivers, assignments: assignments, route: AppRoutes.driver(2));
+
+    // The number is a link twice on this page: under "Drives now" and in the history table. The first is "Drives now".
+    expect(find.widgetWithText(TextButton, 'DHAKA METRO-GA-11-2345'), findsNWidgets(2));
+    await tester.tap(find.widgetWithText(TextButton, 'DHAKA METRO-GA-11-2345').first);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilledButton, 'Change driver'), findsOneWidget); // on that vehicle's page now
+  });
+
+  testWidgets('the vehicle list shows each vehicle\'s driver', (tester) async {
+    final vehicles = FakeVehicleRepository();
+    final drivers = FakeDriverRepository();
+    final assignments = FakeAssignmentRepository(vehicles, drivers);
+    await assignments.assign(vehicleId: 1, driverId: 2, vehicleVersion: 0);
+    await _pumpApp(tester, repository: vehicles, drivers: drivers, assignments: assignments, route: AppRoutes.vehicles);
+
+    expect(find.text('DRIVER'), findsOneWidget);
+    expect(find.descendant(of: find.byType(DataTable), matching: find.text('Karim Mia')), findsOneWidget);
+  });
+
+  testWidgets('setting an assigned vehicle Inactive shows the unassign message, not a duplicate-number error', (tester) async {
+    final vehicles = FakeVehicleRepository();
+    final drivers = FakeDriverRepository();
+    final assignments = FakeAssignmentRepository(vehicles, drivers);
+    await assignments.assign(vehicleId: 1, driverId: 2, vehicleVersion: 0);
+    await _pumpApp(tester, repository: vehicles, drivers: drivers, assignments: assignments, route: AppRoutes.editVehicle(1));
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Inactive'));
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Unassign the driver before setting the vehicle to Inactive'), findsOneWidget);
+    expect(find.textContaining('already registered'), findsNothing);
+    expect(find.text('Edit Vehicle'), findsOneWidget); // stayed on the form, nothing lost
+  });
+
+  testWidgets('editing a vehicle does not unassign its driver', (tester) async {
+    final vehicles = FakeVehicleRepository();
+    final drivers = FakeDriverRepository();
+    final assignments = FakeAssignmentRepository(vehicles, drivers);
+    await assignments.assign(vehicleId: 1, driverId: 2, vehicleVersion: 0);
+    await _pumpApp(tester, repository: vehicles, drivers: drivers, assignments: assignments, route: AppRoutes.editVehicle(1));
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Model'), 'LPT 1618');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Karim Mia'), findsWidgets); // back on the vehicle page, still driven by Karim
+    expect(find.text('No driver assigned'), findsNothing);
+  });
+
+  testWidgets('deleting a vehicle with history shows the server\'s reason and keeps the vehicle', (tester) async {
+    await _pumpApp(tester, repository: _VehiclesWithHistory(), route: AppRoutes.vehicle(1));
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('has assignment history and cannot be deleted'), findsOneWidget);
+    expect(find.text('Edit'), findsWidgets); // still on the vehicle's page
   });
 }

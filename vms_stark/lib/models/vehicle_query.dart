@@ -1,3 +1,4 @@
+import 'page.dart';
 import 'vehicle.dart';
 
 /// Columns the list can be sorted by. [apiName] is the backend's `sort` value (allow-list in vms-backend/API.md).
@@ -66,28 +67,8 @@ class VehicleQuery {
   VehicleQuery withoutFilters() => VehicleQuery(sort: sort, ascending: ascending, size: size);
 }
 
-/// One page of results plus the size of the whole result.
-class VehiclePage {
-  const VehiclePage({
-    required this.items,
-    required this.page,
-    required this.size,
-    required this.totalItems,
-    required this.totalPages,
-  });
-
-  final List<Vehicle> items;
-  final int page;
-  final int size;
-  final int totalItems;
-  final int totalPages;
-
-  /// 1-based position of the first row, for "Showing 21–25 of 25" (0 when empty).
-  int get firstRow => items.isEmpty ? 0 : page * size + 1;
-  int get lastRow => items.isEmpty ? 0 : page * size + items.length;
-  bool get hasPrevious => page > 0;
-  bool get hasNext => page + 1 < totalPages;
-}
+/// One page of vehicles.
+typedef VehiclePage = ListPage<Vehicle>;
 
 /// Fleet totals shown in the cards above the list (not affected by search or filters).
 class VehicleSummary {
