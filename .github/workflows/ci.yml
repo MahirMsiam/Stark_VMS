@@ -19,6 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  FLUTTER_VERSION: "3.50.1" # the one place the frontend's Flutter version is set
+  WRANGLER_VERSION: "4.171.0" # Cloudflare's deploy tool
   TRIVY_IMAGE: aquasec/trivy:0.58.1
   GITLEAKS_IMAGE: zricethezav/gitleaks:v8.21.2
 
@@ -57,12 +59,19 @@ jobs:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.50.1" # same as netlify.toml
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test # live tests skip themselves without VMS_LIVE_API
+      # The release build and the hosting config are checked here, so they cannot first fail during a deploy.
+      - run: flutter build web --release
+      - run: test -f build/web/_headers # the security headers must ship with the app
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: npx --yes "wrangler@$WRANGLER_VERSION" deploy --dry-run # needs no credentials
 
   codeql:
     name: SAST (CodeQL)
@@ -116,3 +125,46 @@ jobs:
       - run: >
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image --no-progress
           --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 vms-backend:ci
+
+  # Publishes the web app to Cloudflare: only for a push to main, and only after every job above passed.
+  # The token lives in the "production" environment, which only main may use. A failure here also makes Render
+  # hold back the backend when Auto-Deploy is "After CI Checks Pass".
+  deploy:
+    name: Deploy frontend (Cloudflare)
+    needs: [backend, frontend, codeql, secrets, dependencies, container]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    defaults:
+      run:
+        working-directory: vms_stark
+    env:
+      API_BASE_URL: ${{ vars.API_BASE_URL }} # public: it is compiled into the app
+    steps:
+      - name: Require the backend address
+        working-directory: .
+        run: |
+          case "$API_BASE_URL" in
+            https://?*) ;;
+            *) echo "::error::Set the API_BASE_URL variable (https://...) in the production environment"; exit 1 ;;
+          esac
+      - uses: actions/checkout@v7
+      # Third-party code in the job that holds the token is pinned to a commit.
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: false
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build web --release --dart-define=API_BASE_URL="$API_BASE_URL"
+      - run: test -f build/web/_headers
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes "wrangler@$WRANGLER_VERSION" deploy

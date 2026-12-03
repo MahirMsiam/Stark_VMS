@@ -1,0 +1,11 @@
+# Security headers for every response (Cloudflare reads this file from the build output).
+# The CSP only restricts what is safe for Flutter Web: no framing (clickjacking), no plugins, no <base> hijack.
+# shortcut: script-src/connect-src are not restricted yet; tighten them after testing the built app with them.
+# Do not add long caching: main.dart.js keeps its name between releases, so users would stay on old code.
+/*
+  Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains

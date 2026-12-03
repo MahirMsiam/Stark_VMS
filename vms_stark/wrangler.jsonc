@@ -1,0 +1,9 @@
+// Cloudflare serves the built Flutter web app as static files. Deployed by the "deploy" job in ../.github/workflows/ci.yml.
+// Keep it assets-only (no "main" script): web/_headers is not applied to responses made by Worker code.
+{
+  "name": "stark-vms",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./build/web" },
+  "workers_dev": true,
+  "preview_urls": false
+}

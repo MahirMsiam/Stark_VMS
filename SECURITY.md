@@ -1,7 +1,7 @@
 # Security
 
 How Stark VMS is protected, how that is checked, and which risks are knowingly accepted.
-Scope: `vms-backend` (Spring Boot API on Render), `vms_stark` (Flutter Web on Netlify), hosted MySQL, GitHub.
+Scope: `vms-backend` (Spring Boot API on Render), `vms_stark` (Flutter Web on Cloudflare), hosted MySQL, GitHub.
 
 ## Threat model (short)
 
@@ -14,11 +14,11 @@ Scope: `vms-backend` (Spring Boot API on Render), `vms_stark` (Flutter Web on Ne
 | Secrets (DB password, `JWT_SECRET`) | Anyone with repo or log access | Leak via git, logs, frontend bundle |
 | Availability | Anyone | Request floods against login (BCrypt is CPU-heavy) |
 
-Trust boundaries: browser → API (HTTPS, bearer token), API → MySQL (TLS, `sslMode=REQUIRED`), GitHub → Render/Netlify (deploy).
+Trust boundaries: browser → API (HTTPS, bearer token), API → MySQL (TLS, `sslMode=REQUIRED`), GitHub → Render and Cloudflare (deploy).
 
 ## Security requirements matrix
 
-Status: **PASS** verified by a test or by reading the code/configuration · **FAIL** a control is missing or weak (accepted risks are listed below) · **NOT VERIFIED** no evidence yet, and why · **NOT APPLICABLE** with the reason in the row. **Only the rows added or changed on 2026-12-03 (list query abuse, lost updates, mass assignment, unknown company, MFA, and the SQL-injection wording; later, driver personal data, search as an oracle, the assignment race, referential integrity and date-range validation; on 2026-12-04, maintenance authorization, input and history, audit logging and backups) were re-checked in the change that introduced them.** Every other status is carried over from the previous review and was not re-checked: in particular rows whose evidence is a CI job (CodeQL, Trivy, gitleaks, SBOM) and rows that depend on the live hosting setup (TLS/HSTS, `sslMode=REQUIRED`, Netlify headers, database grants, backups, the manual audit-log check). CI on a pushed branch re-runs the CI-backed ones; the hosting-backed ones need a check on the deployed system.
+Status: **PASS** verified by a test or by reading the code/configuration · **FAIL** a control is missing or weak (accepted risks are listed below) · **NOT VERIFIED** no evidence yet, and why · **NOT APPLICABLE** with the reason in the row. **Only the rows added or changed on 2026-12-03 (list query abuse, lost updates, mass assignment, unknown company, MFA, and the SQL-injection wording; later, driver personal data, search as an oracle, the assignment race, referential integrity and date-range validation; on 2026-12-04, maintenance authorization, input and history, audit logging and backups) were re-checked in the change that introduced them.** Every other status is carried over from the previous review and was not re-checked: in particular rows whose evidence is a CI job (CodeQL, Trivy, gitleaks, SBOM) and rows that depend on the live hosting setup (TLS/HSTS, `sslMode=REQUIRED`, frontend headers, database grants, backups, the manual audit-log check). CI on a pushed branch re-runs the CI-backed ones; the hosting-backed ones need a check on the deployed system.
 
 | Threat / control | Applicability | Risk | Mitigation | Verification | Status | Owner |
 |---|---|---|---|---|---|---|
@@ -26,7 +26,7 @@ Status: **PASS** verified by a test or by reading the code/configuration · **FA
 | NoSQL injection | — | — | No NoSQL store | — | NOT APPLICABLE | Project owner |
 | XSS | Flutter UI | Medium | Flutter renders text, not HTML; API returns JSON with `CSP: default-src 'none'` | `AuthSecurityTests.responsesCarrySecurityHeaders` | PASS | Project owner |
 | CSRF | API | Low | Stateless bearer tokens, no cookies → CSRF not applicable; CSRF filter disabled on purpose | `SecurityConfig` comment | PASS | Project owner |
-| Clickjacking | Frontend + API | Low | `frame-ancestors 'none'`, `X-Frame-Options: DENY` (Netlify `netlify.toml`, API CSP) | Header test (API); check headers after Netlify deploy | PASS | Project owner |
+| Clickjacking | Frontend + API | Low | `frame-ancestors 'none'`, `X-Frame-Options: DENY` (`vms_stark/web/_headers`, API CSP) | Header test (API); `curl -I` the Cloudflare site after its first deploy | PASS (API) · NOT VERIFIED (frontend on Cloudflare) | Project owner |
 | SSRF / open redirect | — | — | API makes no outbound calls and has no redirect parameters | Code review | NOT APPLICABLE | Project owner |
 | Path traversal / command injection | — | — | No file paths or shell calls from user input | Code review, CodeQL | NOT APPLICABLE | Project owner |
 | IDOR / BOLA | Vehicles | High | Vehicles are company-wide (no per-user ownership); access is by role | `viewerCanReadButNotChangeVehicles` | PASS | Project owner |
@@ -43,8 +43,8 @@ Status: **PASS** verified by a test or by reading the code/configuration · **FA
 | Server-side validation | All inputs | Medium | Bean Validation on DTOs, enums parsed strictly, DB constraints as final guard | `VehicleRequestValidationTests`, `MySqlMigrationTests` | PASS | Project owner |
 | Safe error handling | API | Medium | One ProblemDetail shape; no stack traces/SQL in responses; `requestId` links to the log | `GlobalExceptionHandlerTests` | PASS | Project owner |
 | CORS | API | Medium | Explicit origins (`CORS_ALLOWED_ORIGINS`), methods and headers | `CorsConfigTests`, preflight test | PASS | Project owner |
-| Security headers | API + frontend | Medium | API: CSP, HSTS, nosniff, `Referrer-Policy: no-referrer`. Frontend: CSP (partial), XFO, nosniff, Referrer/Permissions-Policy | Header test; see R4 | PASS (API) · FAIL (frontend CSP, accepted: R4) | Project owner |
-| HTTPS / TLS | All traffic | Medium | Render and Netlify terminate TLS; HSTS; DB URL with `sslMode=REQUIRED` | Deployment checklist (README) | PASS | Project owner |
+| Security headers | API + frontend | Medium | API: CSP, HSTS, nosniff, `Referrer-Policy: no-referrer`. Frontend: CSP (partial), XFO, nosniff, Referrer/Permissions-Policy | Header test; see R4 | PASS (API) · NOT VERIFIED (frontend on Cloudflare) · FAIL (frontend CSP, accepted: R4) | Project owner |
+| HTTPS / TLS | All traffic | Medium | Render and Cloudflare terminate TLS; HSTS set by the API and by `_headers`; DB URL with `sslMode=REQUIRED` | Deployment checklist (README); `curl -I` after the first Cloudflare deploy | PASS (API, DB) · NOT VERIFIED (frontend on Cloudflare) | Project owner |
 | Encryption at rest | DB | Medium | Provided by the hosted MySQL provider | Provider settings | NOT VERIFIED (R5) | Project owner |
 | Secret management | Backend | High | Secrets only in env vars / git-ignored `.env`; nothing secret in the frontend bundle (`API_BASE_URL` is public by design) | gitleaks (CI) | PASS | Project owner |
 | Secret rotation | `JWT_SECRET`, DB password | Medium | Rotate by changing the Render env var + redeploy (rotating `JWT_SECRET` signs everyone out) | Runbook below | PASS | Project owner |
@@ -61,6 +61,7 @@ Status: **PASS** verified by a test or by reading the code/configuration · **FA
 | IaC scanning | Dockerfile | Low | Trivy misconfig | CI `dependencies` | PASS | Project owner |
 | License compliance | Dependencies | Low | Trivy license scanner (fails on restricted licenses) | CI `dependencies` | PASS | Project owner |
 | SBOM | Backend | Low | CycloneDX JSON, uploaded as CI artifact | CI `backend` | PASS (backend) · FAIL (frontend, accepted: R6) | Project owner |
+| Deploy credential | Cloudflare API token | High | Token limited to *Workers Scripts: Edit* on one account (owner setup); stored in the GitHub `production` environment, which only `main` may use; given to the deploy step only; third-party actions in that job pinned to a commit | Read the workflow; the token's scope and the environment's branch rule are settings only the owner can see | NOT VERIFIED (settings) · FAIL (unpinned tool dependencies, accepted: R9) | Project owner |
 | List query abuse (injection through `sort`/`q`, oversized pages, wildcard scans) | `GET /api/vehicles` | Medium | `sort` is an allow-list (never a field name from the client), `size` ≤ 100, `q` ≤ 30 characters, `%`/`_` escaped, every value bound as a query parameter, bad values → `400` with fixed messages (no class or SQL names) | `VehicleSearchTests` (H2); also run by hand on MySQL 8.4.9 (2026-12-03, scratch instance); mutation check: removing the escaping fails `searchTreatsWildcardCharactersLiterally` | PASS | Project owner |
 | Lost updates / concurrent edits | Vehicle `PUT` | Medium | Optimistic locking: `version` column; `PUT` must send the version it read; stale or missing → `409 STALE_VERSION`; the database re-checks at write time | `VehicleServiceTests` (3), `VehicleControllerTests.staleVersion…`, `VehicleRepositoryTests.databaseRefusesASaveMadeFromAnOlderVersion` (real H2), stale `409` by hand on MySQL | PASS | Project owner |
 | Mass assignment / over-posting | Vehicle writes | Medium | The request record lists every accepted field; `id` and `version` are never copied onto the entity from the body (`version` is only compared) | `VehicleRequest`, `VehicleControllerTests` | PASS | Project owner |
@@ -101,6 +102,7 @@ finding, the reason, the owner and a review date.
 | R6 | No SBOM for the Flutter app | No mature pub → CycloneDX tool in CI yet | Project owner | Next CI review |
 | R7 | No multi-factor authentication for the admin account | One admin account; login is throttled (R3 limits apply) and the seeded password must be 12+ characters; MFA (TOTP) needs enrolment and recovery flows that belong with user management, which is not built yet | Project owner | When user management is added, or before a second admin exists |
 | R8 | Driver personal data and the assignment history (names, phones, licence numbers, addresses, and the admin emails that made each change) are kept indefinitely: there is no retention period and no erasure or anonymisation feature | A small internal fleet tool; deleting would break the history the assignment log exists to keep, and what must be kept for audit versus erased is a business decision | Project owner | Before real driver data is entered at scale, or 2027-06-01 |
+| R9 | The deploy step runs `npx wrangler@<version>`: Wrangler is pinned, its dependencies are resolved at run time with the deploy token in the environment | A lock file would add a Node project to a Flutter app; the token can only edit Workers | Project owner | If the token's scope grows, or 2027-06-01 |
 
 ## Findings fixed (2026-12-03)
 
@@ -153,6 +155,7 @@ finding, the reason, the owner and a review date.
 1. Rotate it: new value in Render → Environment (`JWT_SECRET`, `DB_PASSWORD` + change it in MySQL) → redeploy.
 2. If it was in git: rotating is the fix (history is public); then remove it from the files.
 3. Check the logs for the period (`AUDIT` lines, unusual `X-Request-Id` patterns, `429` bursts).
+4. Cloudflare token: delete it in Cloudflare, create a new one, update the secret in the GitHub `production` environment, and check the Worker's version history for uploads you did not make.
 
 ## Reporting a vulnerability
 Open a private security advisory on the GitHub repository (Security → Advisories). Do not open a public issue.
