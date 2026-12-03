@@ -274,10 +274,10 @@ Validation failures add `errors`: one message per field, ready to show next to f
 | `400` | Bad list parameter (`sort=passwordHash`, `size=500`, `status=FLYING`…) | `Validation failed` + `errors: {"size": "Size must be 100 or fewer"}`; a value that cannot be read at all says `"Invalid value"` |
 | `400` | Body is not valid JSON | `Request body is not valid JSON` |
 | `403` | Signed in, but the role may not do this (VIEWER changing data) | `You do not have permission to do this` |
-| `404` | No vehicle with that id | `Vehicle 42 not found` |
+| `404` | No vehicle, driver or maintenance record with that id (or the record belongs to another vehicle) | `Vehicle 42 not found` |
 | `409` | `vehicleNumber` already used by another vehicle (case and extra spaces ignored). `code`: `DUPLICATE_VEHICLE_NUMBER` | `Vehicle number KA-01 is already registered` |
 | `409` | The vehicle was changed by someone else since you read it, or `version` was missing. `code`: `STALE_VERSION` | `Vehicle 3 was changed by someone else. Reload it and try again.` |
-| `409` | Any rule above for drivers and assignments. `code` says which: `DUPLICATE_LICENCE_NUMBER`, `STALE_VERSION`, `DRIVER_ALREADY_ASSIGNED`, `DRIVER_NOT_ASSIGNABLE`, `VEHICLE_NOT_ASSIGNABLE`, `VEHICLE_HAS_DRIVER`, `DRIVER_HAS_VEHICLE`, `VEHICLE_HAS_HISTORY`, `DRIVER_HAS_HISTORY` | `Rahim Uddin already drives vehicle KA-01. Unassign them there first.` |
+| `409` | Any rule above for drivers, assignments and maintenance. `code` says which: `DUPLICATE_LICENCE_NUMBER`, `STALE_VERSION`, `DRIVER_ALREADY_ASSIGNED`, `DRIVER_NOT_ASSIGNABLE`, `VEHICLE_NOT_ASSIGNABLE`, `VEHICLE_HAS_DRIVER`, `DRIVER_HAS_VEHICLE`, `VEHICLE_HAS_HISTORY`, `DRIVER_HAS_HISTORY` | `Rahim Uddin already drives vehicle KA-01. Unassign them there first.` |
 | `500` | Unexpected server error (details only in the server log) | `Something went wrong…` + `requestId` |
 
 Every response carries an `X-Request-Id` header (a caller may send its own: 1–64 letters, digits, hyphens).
