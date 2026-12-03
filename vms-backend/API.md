@@ -108,10 +108,14 @@ Request bodies (create and update) contain every field except `id`.
 | `POST` | `/api/vehicles/{id}/maintenance` | `201` created record + `Location` | `400`, `403`, `404` |
 | `PUT` | `/api/vehicles/{id}/maintenance/{recordId}` | `200` updated record | `400`, `403`, `404`, `409` |
 | `DELETE` | `/api/vehicles/{id}/maintenance/{recordId}` | `204` | `403`, `404` |
+| `GET` | `/api/vehicles/{id}/documents` | `200` array of documents (see *Documents*) | `401`, `404` |
+| `POST` | `/api/vehicles/{id}/documents` (multipart) | `201` created document + `Location` | `400`, `403`, `404`, `409`, `413`, `429` |
+| `GET` | `/api/vehicles/{id}/documents/{documentId}/file` | `200` the file, as a download | `401`, `404` |
+| `DELETE` | `/api/vehicles/{id}/documents/{documentId}` | `204` | `403`, `404` |
 | `GET` | `/api/vehicles/{id}` | `200` vehicle | `404`, `400` (non-numeric id) |
 | `POST` | `/api/vehicles` | `201` created vehicle + `Location: /api/vehicles/{id}` header | `400`, `403`, `409` |
 | `PUT` | `/api/vehicles/{id}` | `200` updated vehicle | `400`, `403`, `404`, `409` |
-| `DELETE` | `/api/vehicles/{id}` | `204` no body | `403`, `404` |
+| `DELETE` | `/api/vehicles/{id}` | `204` no body | `403`, `404`, `409` (has driver, maintenance or document history) |
 | `GET` | `/actuator/health` | `200` `{"status":"UP"}` (no component details: it is public) | `503` `{"status":"DOWN"}` when the database is down |
 
 `PUT` replaces all fields (send the full object, including `version`). A vehicle may keep its own number on update.
@@ -245,6 +249,55 @@ same type replaces the reminder even if it names no date; records of other types
 Writing is `ADMIN` only. A record is always addressed under its own vehicle (under any other vehicle it is `404`). Maintenance never
 changes the vehicle: to mark a vehicle as in the workshop, update its `status` with `PUT /api/vehicles/{id}`.
 
+## Documents
+
+Each vehicle's papers (registration, tax token, insurance, fitness, route permit), one file per document.
+
+```json
+{
+  "id": 9,
+  "type": "INSURANCE",
+  "documentNumber": "INS-2026-77",
+  "issueDate": "2026-01-01",
+  "expiryDate": "2027-06-30",
+  "status": "VALID",
+  "replaced": false,
+  "fileName": "insurance.pdf",
+  "sizeBytes": 245760,
+  "uploadedAt": "2026-12-04T06:00:00Z"
+}
+```
+
+Upload with `POST /api/vehicles/{id}/documents` as `multipart/form-data` (`ADMIN` only):
+
+| Part | Rules |
+|---|---|
+| `file` | Required. **PDF, JPEG or PNG only**, at most **5 MB** (5,242,880 bytes). The extension (`.pdf`, `.jpg`, `.jpeg`, `.png`), the part's `Content-Type` and the file's first bytes must all agree; a renamed file is refused. |
+| `type` | Required: `REGISTRATION`, `TAX_TOKEN`, `INSURANCE`, `FITNESS`, `ROUTE_PERMIT`, `OTHER`. |
+| `documentNumber` | Optional, max 50 characters (trimmed; blank = none). |
+| `issueDate` | Optional `YYYY-MM-DD`, year 1980-2100, **not after today** in `APP_TIME_ZONE`. |
+| `expiryDate` | Optional `YYYY-MM-DD`, year 2000-2100, **after** `issueDate` when both are given. |
+
+The file name is only a label: the server keeps the last path segment, replaces anything but letters (any script),
+digits, spaces and `._()-` with `_`, and shortens it to 100 characters. It is never used as a path.
+
+`GET /api/vehicles/{id}/documents` (any signed-in user) lists every document of the vehicle (at most 100, not paged), by
+type, then the latest expiry first (undated last), then the latest upload first. It never contains file contents.
+`status` is `VALID`, `EXPIRING_SOON` (within 30 days, today included) or `EXPIRED`, judged in `APP_TIME_ZONE`, and
+`null` when there is no expiry date or the document is **replaced**: a document of the same type (not `OTHER`) with a
+later expiry date, or the same date uploaded later, replaces it (a renewal). Replaced documents stay downloadable.
+
+`GET .../documents/{documentId}/file` (any signed-in user) returns the bytes with the stored type,
+`Content-Disposition: attachment; filename*=UTF-8''...` (always a download, never shown inline), `Cache-Control: no-store`
+and `X-Content-Type-Options: nosniff`.
+
+Documents are never edited: delete and upload again (`DELETE`, `ADMIN` only, permanent). A document is always addressed
+under its own vehicle (under any other vehicle it is `404`).
+
+Limits: 100 documents per vehicle (`409 TOO_MANY_DOCUMENTS`), 1 GB of files in total (`409 STORAGE_FULL`), 20 upload
+attempts per user per 10 minutes, refused files included (`429 TOO_MANY_UPLOADS` with `Retry-After`). Settings:
+`DOCUMENTS_MAX_PER_VEHICLE`, `DOCUMENTS_MAX_TOTAL`, `UPLOAD_MAX_ATTEMPTS`, `UPLOAD_WINDOW`.
+
 ## Errors
 
 Every error uses the same JSON shape (RFC 9457 ProblemDetail):
@@ -273,11 +326,15 @@ Validation failures add `errors`: one message per field, ready to show next to f
 | `400` | `company` is not in the company list | `Validation failed` + `errors: {"company": "Choose one of the listed companies"}` |
 | `400` | Bad list parameter (`sort=passwordHash`, `size=500`, `status=FLYING`…) | `Validation failed` + `errors: {"size": "Size must be 100 or fewer"}`; a value that cannot be read at all says `"Invalid value"` |
 | `400` | Body is not valid JSON | `Request body is not valid JSON` |
+| `400` | An upload that is not a readable multipart body | `The upload could not be read. Please try again.` |
+| `400` | A refused file: wrong type, renamed, empty | `Validation failed` + `errors: {"file": "Only PDF, JPEG and PNG files are allowed"}` |
 | `403` | Signed in, but the role may not do this (VIEWER changing data) | `You do not have permission to do this` |
-| `404` | No vehicle, driver or maintenance record with that id (or the record belongs to another vehicle) | `Vehicle 42 not found` |
+| `404` | No vehicle, driver, maintenance record or document with that id (or the record belongs to another vehicle) | `Vehicle 42 not found` |
 | `409` | `vehicleNumber` already used by another vehicle (case and extra spaces ignored). `code`: `DUPLICATE_VEHICLE_NUMBER` | `Vehicle number KA-01 is already registered` |
 | `409` | The vehicle was changed by someone else since you read it, or `version` was missing. `code`: `STALE_VERSION` | `Vehicle 3 was changed by someone else. Reload it and try again.` |
-| `409` | Any rule above for drivers, assignments and maintenance. `code` says which: `DUPLICATE_LICENCE_NUMBER`, `STALE_VERSION`, `DRIVER_ALREADY_ASSIGNED`, `DRIVER_NOT_ASSIGNABLE`, `VEHICLE_NOT_ASSIGNABLE`, `VEHICLE_HAS_DRIVER`, `DRIVER_HAS_VEHICLE`, `VEHICLE_HAS_HISTORY`, `DRIVER_HAS_HISTORY` | `Rahim Uddin already drives vehicle KA-01. Unassign them there first.` |
+| `409` | Any rule above for drivers, assignments and maintenance. `code` says which: `DUPLICATE_LICENCE_NUMBER`, `STALE_VERSION`, `DRIVER_ALREADY_ASSIGNED`, `DRIVER_NOT_ASSIGNABLE`, `VEHICLE_NOT_ASSIGNABLE`, `VEHICLE_HAS_DRIVER`, `DRIVER_HAS_VEHICLE`, `VEHICLE_HAS_HISTORY`, `DRIVER_HAS_HISTORY`, `TOO_MANY_DOCUMENTS`, `STORAGE_FULL` | `Rahim Uddin already drives vehicle KA-01. Unassign them there first.` |
+| `413` | An uploaded file over 5 MB (request over 6 MB). `code`: `FILE_TOO_LARGE` | `The file must be 5 MB or smaller` |
+| `429` | Too many failed sign-ins (see *Authentication*), or too many uploads by one user. `code` for uploads: `TOO_MANY_UPLOADS`; `Retry-After` gives the seconds to wait | `Too many uploads. Please wait a few minutes and try again.` |
 | `500` | Unexpected server error (details only in the server log) | `Something went wrong…` + `requestId` |
 
 Every response carries an `X-Request-Id` header (a caller may send its own: 1–64 letters, digits, hyphens).
@@ -305,7 +362,7 @@ curl -H "$AUTH" http://localhost:9001/api/vehicles/1
 curl -H "$AUTH" -X PUT http://localhost:9001/api/vehicles/1 -H "Content-Type: application/json" \
   -d '{"vehicleNumber":"DHAKA METRO-GA-11-2345","company":"Stark Logistics","type":"TRUCK","brand":"Tata","model":"LPT 1613","status":"MAINTENANCE","version":0}'
 
-# Delete (refused with 409 once the vehicle has had a driver or has maintenance records)
+# Delete (refused with 409 once the vehicle has had a driver, maintenance records or documents)
 curl -i -H "$AUTH" -X DELETE http://localhost:9001/api/vehicles/1
 
 # Drivers
@@ -322,6 +379,13 @@ curl -H "$AUTH" http://localhost:9001/api/vehicles/2/assignments
 curl -H "$AUTH" -X POST http://localhost:9001/api/vehicles/2/maintenance -H "Content-Type: application/json" \
   -d '{"serviceDate":"2026-11-02","type":"OIL_CHANGE","cost":1234.56,"vendor":"Dhaka Motors","nextServiceDue":"2027-02-02"}'
 curl -H "$AUTH" http://localhost:9001/api/vehicles/2/maintenance
+
+# Documents of vehicle 2: upload, list, download (-OJ keeps the server's file name), delete
+curl -H "$AUTH" -F type=INSURANCE -F expiryDate=2027-06-30 -F "file=@insurance.pdf;type=application/pdf" \
+  http://localhost:9001/api/vehicles/2/documents
+curl -H "$AUTH" http://localhost:9001/api/vehicles/2/documents
+curl -H "$AUTH" -OJ http://localhost:9001/api/vehicles/2/documents/1/file
+curl -H "$AUTH" -X DELETE http://localhost:9001/api/vehicles/2/documents/1
 ```
 
 Windows PowerShell: use `curl.exe` (not the `curl` alias) or `Invoke-RestMethod`.
@@ -333,5 +397,5 @@ Set `CORS_ALLOWED_ORIGINS` (comma-separated) for production, e.g. the deployed F
 ## Not yet included
 - User management endpoints (accounts and roles are set in the database), token refresh/revocation
   (see the risk acceptance in [`SECURITY.md`](../SECURITY.md)).
-- Documents, dashboards and fleet-wide maintenance reports (later phases), and a way to erase a driver's personal data (see `SECURITY.md`, R8).
+- Dashboards, fleet-wide expiry lists and maintenance reports (phase 5), editing a document in place, and a way to erase a driver's personal data (see `SECURITY.md`, R8).
 - Adding or renaming companies through the API (a company is added by a database migration; there is no company screen yet).

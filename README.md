@@ -21,6 +21,7 @@ Browser (Flutter Web) ──HTTPS/JSON + Bearer token──▶ Spring Boot API �
 - Drivers: register and edit drivers with licence expiry tracking (valid / expiring soon / expired, judged in Bangladesh time), search, filters and paging. Phone, licence number and address are hidden from viewers.
 - Assign, change and unassign a vehicle's driver from the vehicle page, with the full assignment history on both the vehicle and the driver; one driver drives one vehicle at a time.
 - Maintenance on each vehicle page: record date, type, cost (BDT), workshop, notes and next service due; edit or remove a record; paged history with total cost and a scheduled / due soon / overdue badge; optionally set the vehicle to Maintenance while adding.
+- Documents on each vehicle page: upload registration, tax token, insurance, fitness, route permit and other papers (PDF, JPEG or PNG, up to 5 MB) with number, issue and expiry dates; valid / expiring soon / expired / replaced badges; download; delete. Renewals mark the older document as replaced.
 - A page for each vehicle (`/vehicles/{id}`) that survives a browser refresh; edits that would overwrite someone else's change are refused.
 - Register and edit vehicles: **Vehicle Number, Company, Type, Brand, Model, Status**.
 - Validation on both sides; server errors (e.g. duplicate number) are shown under the matching field.
@@ -73,6 +74,8 @@ cp .env.example .env      # then edit .env — it is git-ignored, never commit i
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | yes (first run) | First login account, created on startup if missing (password 12+ characters) |
 | `CORS_ALLOWED_ORIGINS` | no | Web origins allowed to call the API (default: any `localhost` port) |
 | `LOGIN_MAX_FAILURES_PER_EMAIL` / `LOGIN_MAX_FAILURES_PER_ADDRESS` / `LOGIN_WINDOW` | no | Login throttling (defaults `5` / `20` / `15m`) |
+| `DOCUMENTS_MAX_PER_VEHICLE` / `DOCUMENTS_MAX_TOTAL` | no | Document storage limits (defaults `100` / `1GB`); keep the total well under the database quota |
+| `UPLOAD_MAX_ATTEMPTS` / `UPLOAD_WINDOW` | no | Uploads per user per window (defaults `20` / `10m`) |
 
 Real environment variables override `.env`.
 
@@ -108,6 +111,7 @@ bodies and error cases: **[`vms-backend/API.md`](vms-backend/API.md)**.
 | `PUT` `DELETE` | `/api/vehicles/{id}/driver` | Bearer, ADMIN | assign, change or remove a vehicle's driver | `400`, `401`, `403`, `404`, `409` |
 | `GET` | `/api/vehicles/{id}/assignments`, `/api/drivers/{id}/assignments` | Bearer | one page of assignment history | `400`, `401`, `404` |
 | `GET` `POST` `PUT` `DELETE` | `/api/vehicles/{id}/maintenance`, `/{recordId}` | Bearer (writes: ADMIN) | maintenance history with totals; add, edit, remove records | `400`, `401`, `403`, `404`, `409` |
+| `GET` `POST` `DELETE` | `/api/vehicles/{id}/documents`, `/{documentId}`, `/{documentId}/file` | Bearer (writes: ADMIN) | list documents with expiry state; upload (multipart); download; delete | `400`, `401`, `403`, `404`, `409`, `413`, `429` |
 | `GET` | `/api/vehicles/{id}` | Bearer | `200` vehicle | `401`, `404` |
 | `POST` | `/api/vehicles` | Bearer, ADMIN | `201` vehicle + `Location` header | `400`, `401`, `403`, `409` |
 | `PUT` | `/api/vehicles/{id}` | Bearer, ADMIN | `200` vehicle | `400`, `401`, `403`, `404`, `409` |
@@ -163,7 +167,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9001/api/vehicles
   | `CORS_ALLOWED_ORIGINS` | the frontend URL only, e.g. `https://stark-vms.<your-subdomain>.workers.dev` |
   | `APP_TIME_ZONE` | optional: the business time zone for licence expiry, default `Asia/Dhaka` |
 
-  Free instances sleep when idle: the first request after a pause can take about a minute.
+  Free instances sleep when idle: the first request after a pause can take a minute or more (147 s was measured on
+  2026-12-03). The app waits up to 3 minutes for an answer (4 for uploads and downloads) before it reports a timeout.
 - **Deploy only green builds:** Render → Settings → Auto-Deploy = **After CI Checks Pass**, and GitHub →
   Settings → Branches → protect `main` requiring the [CI](.github/workflows/ci.yml) checks. Then a failed test or a
   critical security finding blocks the deploy (policy: [`SECURITY.md`](SECURITY.md)).
@@ -180,6 +185,12 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9001/api/vehicles
 
 - **Releasing drivers (migrations V8-V9):** purely additive (a `drivers` table, a `driver_id` column on vehicles, a history table), so no existing data is rewritten. Still take a database backup first. The production database is **TiDB**, not MySQL: run the new backend against a TiDB branch of the cluster before merging (the new foreign keys and the unique key on `vehicles.driver_id` are the parts to watch), because the automated tests run on H2 and MySQL.
 - **Releasing maintenance (migration V10):** purely additive (one `maintenance_records` table). Back up first. Rolling back to the previous backend should work because nothing existing changes (not tested).
+- **Releasing documents (migration V11):** purely additive (`vehicle_documents` and `document_files`, the file bytes in a
+  `MEDIUMBLOB`). From now on add **`--hex-blob`** to the backup command, so file bytes survive the dump exactly
+  (`mysqldump --hex-blob --skip-lock-tables --column-statistics=0 ...`); a dump is about twice the size of the stored files.
+  A file is at most 5 MB because TiDB limits one row to 6 MiB by default. Before merging, start the new backend against a
+  TiDB branch, upload a file of exactly 5 MB, download it and compare; after deploying, watch the storage use in the TiDB
+  console (uploads stop at `DOCUMENTS_MAX_TOTAL`, default 1 GB).
 
 **Frontend** (Cloudflare, static files only; any static host would work)
 
