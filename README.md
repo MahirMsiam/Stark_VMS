@@ -20,6 +20,7 @@ Browser (Flutter Web) ──HTTPS/JSON + Bearer token──▶ Spring Boot API �
 - Vehicle list searched, filtered (status, type, company), sorted and paged on the server, with fleet summary cards and loading / empty / error states.
 - Drivers: register and edit drivers with licence expiry tracking (valid / expiring soon / expired, judged in Bangladesh time), search, filters and paging. Phone, licence number and address are hidden from viewers.
 - Assign, change and unassign a vehicle's driver from the vehicle page, with the full assignment history on both the vehicle and the driver; one driver drives one vehicle at a time.
+- Maintenance on each vehicle page: record date, type, cost (BDT), workshop, notes and next service due; edit or remove a record; paged history with total cost and a scheduled / due soon / overdue badge; optionally set the vehicle to Maintenance while adding.
 - A page for each vehicle (`/vehicles/{id}`) that survives a browser refresh; edits that would overwrite someone else's change are refused.
 - Register and edit vehicles: **Vehicle Number, Company, Type, Brand, Model, Status**.
 - Validation on both sides; server errors (e.g. duplicate number) are shown under the matching field.
@@ -106,10 +107,11 @@ bodies and error cases: **[`vms-backend/API.md`](vms-backend/API.md)**.
 | `GET` `POST` `PUT` `DELETE` | `/api/drivers`, `/api/drivers/{id}` | Bearer (writes: ADMIN) | list (search, filters, paging) and driver CRUD; personal fields masked for non-admins | `400`, `401`, `403`, `404`, `409` |
 | `PUT` `DELETE` | `/api/vehicles/{id}/driver` | Bearer, ADMIN | assign, change or remove a vehicle's driver | `400`, `401`, `403`, `404`, `409` |
 | `GET` | `/api/vehicles/{id}/assignments`, `/api/drivers/{id}/assignments` | Bearer | one page of assignment history | `400`, `401`, `404` |
+| `GET` `POST` `PUT` `DELETE` | `/api/vehicles/{id}/maintenance`, `/{recordId}` | Bearer (writes: ADMIN) | maintenance history with totals; add, edit, remove records | `400`, `401`, `403`, `404`, `409` |
 | `GET` | `/api/vehicles/{id}` | Bearer | `200` vehicle | `401`, `404` |
 | `POST` | `/api/vehicles` | Bearer, ADMIN | `201` vehicle + `Location` header | `400`, `401`, `403`, `409` |
 | `PUT` | `/api/vehicles/{id}` | Bearer, ADMIN | `200` vehicle | `400`, `401`, `403`, `404`, `409` |
-| `DELETE` | `/api/vehicles/{id}` | Bearer, ADMIN | `204` | `401`, `403`, `404` |
+| `DELETE` | `/api/vehicles/{id}` | Bearer, ADMIN | `204` | `401`, `403`, `404`, `409` |
 | `GET` | `/actuator/health` | public | `200` | `503` if the database is down |
 
 Vehicle JSON:
@@ -177,6 +179,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9001/api/vehicles
      after V4 has run, because the old code does not know `ACTIVE`: roll back by restoring the backup.
 
 - **Releasing drivers (migrations V8-V9):** purely additive (a `drivers` table, a `driver_id` column on vehicles, a history table), so no existing data is rewritten. Still take a database backup first. The production database is **TiDB**, not MySQL: run the new backend against a TiDB branch of the cluster before merging (the new foreign keys and the unique key on `vehicles.driver_id` are the parts to watch), because the automated tests run on H2 and MySQL.
+- **Releasing maintenance (migration V10):** purely additive (one `maintenance_records` table). Back up first. Rolling back to the previous backend should work because nothing existing changes (not tested).
 
 **Frontend** (any static host, root directory `vms_stark`)
 ```bash
@@ -197,7 +200,7 @@ vms-backend/src/main/java/com/starkgroup/vms/
   controller/   REST endpoints (HTTP only)
   service/      business rules (duplicate Vehicle Number, login, tokens)
   repository/   Spring Data JPA
-  entity/       JPA entities (Vehicle, Company, Driver, VehicleAssignment, AppUser)
+  entity/       JPA entities (Vehicle, Company, Driver, VehicleAssignment, MaintenanceRecord, AppUser)
   dto/          request/response records with validation
   exception/    global error handling (ProblemDetail)
   config/       security, CORS, first admin account

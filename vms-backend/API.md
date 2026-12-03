@@ -104,6 +104,10 @@ Request bodies (create and update) contain every field except `id`.
 | `PUT` | `/api/vehicles/{id}/driver` | `200` the vehicle, with its new driver | `400`, `403`, `404`, `409` |
 | `DELETE` | `/api/vehicles/{id}/driver?vehicleVersion=` | `200` the vehicle, without a driver | `403`, `404`, `409` |
 | `GET` | `/api/vehicles/{id}/assignments` · `/api/drivers/{id}/assignments` | `200` one page of history, newest first | `400`, `401`, `404` |
+| `GET` | `/api/vehicles/{id}/maintenance` | `200` one page of maintenance records, with total cost and next service | `400`, `401`, `404` |
+| `POST` | `/api/vehicles/{id}/maintenance` | `201` created record + `Location` | `400`, `403`, `404` |
+| `PUT` | `/api/vehicles/{id}/maintenance/{recordId}` | `200` updated record | `400`, `403`, `404`, `409` |
+| `DELETE` | `/api/vehicles/{id}/maintenance/{recordId}` | `204` | `403`, `404` |
 | `GET` | `/api/vehicles/{id}` | `200` vehicle | `404`, `400` (non-numeric id) |
 | `POST` | `/api/vehicles` | `201` created vehicle + `Location: /api/vehicles/{id}` header | `400`, `403`, `409` |
 | `PUT` | `/api/vehicles/{id}` | `200` updated vehicle | `400`, `403`, `404`, `409` |
@@ -191,12 +195,55 @@ Assigning the driver a vehicle already has changes nothing.
 | `DRIVER_NOT_ASSIGNABLE` | The driver is `INACTIVE`, or their licence has expired (expiring soon is allowed). |
 | `DRIVER_ALREADY_ASSIGNED` | The driver already drives another vehicle (the message names it: unassign there first). Also returned when two requests race for one driver: the database allows only one. |
 | `VEHICLE_HAS_DRIVER` | A vehicle with a driver is being set `INACTIVE` (unassign first). `MAINTENANCE` keeps the driver. |
-| `VEHICLE_HAS_HISTORY` | Deleting a vehicle that has ever had a driver (set it `INACTIVE`). |
+| `VEHICLE_HAS_HISTORY` | Deleting a vehicle that has ever had a driver, or has maintenance records (set it `INACTIVE`). |
 
 History: `GET /api/vehicles/{id}/assignments` and `GET /api/drivers/{id}/assignments` (any signed-in user; `page`, `size` 1-100), newest first:
 `{ "id", "vehicleId", "vehicleNumber", "driverId", "driverName", "assignedAt", "endedAt", "assignedBy", "endedBy" }`. Times are UTC
 (`2026-12-03T06:00:00Z`); `endedAt` and `endedBy` are null for the current assignment; `assignedBy` is the admin's email. History is kept
 indefinitely (see `SECURITY.md`, risk R8).
+
+## Maintenance
+
+```json
+{
+  "id": 12,
+  "serviceDate": "2026-11-02",
+  "type": "OIL_CHANGE",
+  "cost": 1234.56,
+  "vendor": "Dhaka Motors",
+  "notes": null,
+  "nextServiceDue": "2027-02-02",
+  "version": 0
+}
+```
+
+| Field | Rules (request) |
+|---|---|
+| `serviceDate` | Required date `YYYY-MM-DD`, year 2000-2100, **not after today** in `APP_TIME_ZONE`. |
+| `type` | Required: `ROUTINE_SERVICE`, `OIL_CHANGE`, `TYRES`, `BATTERY`, `REPAIR`, `BODY_WORK`, `INSPECTION`, `OTHER`. |
+| `cost` | Required number in BDT, `0` to `9999999999.99`, at most 2 decimals. |
+| `vendor` | Required, workshop or vendor, max 100 characters (trimmed). |
+| `notes` | Optional, max 1000 characters (blank = none). |
+| `nextServiceDue` | Optional, **after** `serviceDate`, year up to 2100. |
+| `version` | Required on `PUT` (stale or missing → `409 STALE_VERSION`), ignored on `POST`. |
+
+`GET /api/vehicles/{id}/maintenance?page=&size=` (any signed-in user, newest service date first):
+
+```json
+{
+  "records": { "items": [ /* records */ ], "page": 0, "size": 20, "totalItems": 3, "totalPages": 1 },
+  "totalCost": 1434.86,
+  "nextService": { "type": "OIL_CHANGE", "dueDate": "2027-02-02", "status": "VALID" }
+}
+```
+
+`totalCost` and `nextService` cover **all** of the vehicle's records, not just the page. For each type of work only the newest record
+counts (by service date, then entry order); `nextService` is the earliest next due date among those, or `null`. A newer record of the
+same type replaces the reminder even if it names no date; records of other types never do. `status`: `VALID` (scheduled),
+`EXPIRING_SOON` (due within 30 days, today included) or `EXPIRED` (overdue).
+
+Writing is `ADMIN` only. A record is always addressed under its own vehicle (under any other vehicle it is `404`). Maintenance never
+changes the vehicle: to mark a vehicle as in the workshop, update its `status` with `PUT /api/vehicles/{id}`.
 
 ## Errors
 
@@ -258,7 +305,7 @@ curl -H "$AUTH" http://localhost:9001/api/vehicles/1
 curl -H "$AUTH" -X PUT http://localhost:9001/api/vehicles/1 -H "Content-Type: application/json" \
   -d '{"vehicleNumber":"DHAKA METRO-GA-11-2345","company":"Stark Logistics","type":"TRUCK","brand":"Tata","model":"LPT 1613","status":"MAINTENANCE","version":0}'
 
-# Delete (refused with 409 once the vehicle has had a driver)
+# Delete (refused with 409 once the vehicle has had a driver or has maintenance records)
 curl -i -H "$AUTH" -X DELETE http://localhost:9001/api/vehicles/1
 
 # Drivers
@@ -270,6 +317,11 @@ curl -H "$AUTH" "http://localhost:9001/api/drivers?licence=EXPIRING_SOON&sort=li
 curl -H "$AUTH" -X PUT http://localhost:9001/api/vehicles/2/driver -H "Content-Type: application/json" -d '{"driverId":1,"vehicleVersion":0}'
 curl -H "$AUTH" -X DELETE "http://localhost:9001/api/vehicles/2/driver?vehicleVersion=1"
 curl -H "$AUTH" http://localhost:9001/api/vehicles/2/assignments
+
+# Maintenance of vehicle 2
+curl -H "$AUTH" -X POST http://localhost:9001/api/vehicles/2/maintenance -H "Content-Type: application/json" \
+  -d '{"serviceDate":"2026-11-02","type":"OIL_CHANGE","cost":1234.56,"vendor":"Dhaka Motors","nextServiceDue":"2027-02-02"}'
+curl -H "$AUTH" http://localhost:9001/api/vehicles/2/maintenance
 ```
 
 Windows PowerShell: use `curl.exe` (not the `curl` alias) or `Invoke-RestMethod`.
@@ -281,5 +333,5 @@ Set `CORS_ALLOWED_ORIGINS` (comma-separated) for production, e.g. the deployed F
 ## Not yet included
 - User management endpoints (accounts and roles are set in the database), token refresh/revocation
   (see the risk acceptance in [`SECURITY.md`](../SECURITY.md)).
-- Driver documents, maintenance records and dashboards (later phases), and a way to erase a driver's personal data (see `SECURITY.md`, R8).
+- Documents, dashboards and fleet-wide maintenance reports (later phases), and a way to erase a driver's personal data (see `SECURITY.md`, R8).
 - Adding or renaming companies through the API (a company is added by a database migration; there is no company screen yet).
