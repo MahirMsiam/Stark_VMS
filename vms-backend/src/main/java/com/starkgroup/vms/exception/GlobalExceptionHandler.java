@@ -18,6 +18,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import com.starkgroup.vms.config.RequestIdFilter;
@@ -66,6 +68,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				.body(ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage()));
 	}
 
+	@ExceptionHandler(TooManyUploadsException.class)
+	public ResponseEntity<ProblemDetail> handleUploadsThrottled(TooManyUploadsException ex) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage());
+		problem.setProperty("code", "TOO_MANY_UPLOADS");
+		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+				.header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1, ex.getRetryAfter().toSeconds())))
+				.body(problem);
+	}
+
 	/** Signed in, but the role is not allowed to do this. */
 	@ExceptionHandler(AccessDeniedException.class)
 	public ProblemDetail handleForbidden(AccessDeniedException ex) {
@@ -85,6 +96,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Validation failed");
 		problem.setProperty("errors", Map.of(ex.getField(), ex.getMessage()));
 		return problem;
+	}
+
+	/** A multipart body the server could not read (cut off, bad boundary). Too-large uploads are handled separately. */
+	@ExceptionHandler(MultipartException.class)
+	public ProblemDetail handleUnreadableUpload(MultipartException ex) {
+		return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "The upload could not be read. Please try again.");
 	}
 
 	/** Conflicts raised with their own code (drivers, assignments, maintenance). */
@@ -108,6 +125,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, detail);
 		problem.setProperty("code", code);
 		return problem;
+	}
+
+	/** Over the server's upload limit (5 MB file, 6 MB request): stopped before it reaches any code of ours. */
+	@Override
+	protected ResponseEntity<Object> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException ex,
+			HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONTENT_TOO_LARGE,
+				"The file must be 5 MB or smaller");
+		problem.setProperty("code", "FILE_TOO_LARGE");
+		return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).headers(headers).body(problem);
 	}
 
 	/**

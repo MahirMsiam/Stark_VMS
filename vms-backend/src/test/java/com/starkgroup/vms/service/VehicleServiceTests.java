@@ -25,6 +25,7 @@ import com.starkgroup.vms.exception.DuplicateVehicleNumberException;
 import com.starkgroup.vms.exception.StaleVehicleException;
 import com.starkgroup.vms.exception.UnknownCompanyException;
 import com.starkgroup.vms.repository.CompanyRepository;
+import com.starkgroup.vms.repository.DocumentRepository;
 import com.starkgroup.vms.repository.MaintenanceRepository;
 import com.starkgroup.vms.repository.VehicleAssignmentRepository;
 import com.starkgroup.vms.repository.VehicleRepository;
@@ -35,7 +36,7 @@ class VehicleServiceTests {
 	private final VehicleRepository repository = mock(VehicleRepository.class);
 	private final CompanyRepository companies = mock(CompanyRepository.class);
 	private final VehicleService service = new VehicleService(repository, companies, mock(VehicleAssignmentRepository.class),
-			mock(MaintenanceRepository.class), new AuditLog());
+			mock(MaintenanceRepository.class), mock(DocumentRepository.class), new AuditLog());
 
 	/** Every test vehicle uses "Stark Logistics" except where a test says otherwise. */
 	@BeforeEach

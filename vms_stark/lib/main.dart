@@ -6,9 +6,11 @@ import 'auth/browser_session_store.dart';
 import 'data/api_assignment_repository.dart';
 import 'data/api_client.dart';
 import 'data/api_company_repository.dart';
+import 'data/api_document_repository.dart';
 import 'data/api_driver_repository.dart';
 import 'data/api_maintenance_repository.dart';
 import 'data/api_vehicle_repository.dart';
+import 'data/browser_file_access.dart';
 
 /// Backend URL. Default = local Spring Boot. Override per environment at build time:
 ///   flutter build web --dart-define=API_BASE_URL=https://your-api.onrender.com
@@ -31,5 +33,7 @@ void main() {
     drivers: ApiDriverRepository(api),
     assignments: ApiAssignmentRepository(api),
     maintenance: ApiMaintenanceRepository(api),
+    documents: ApiDocumentRepository(api),
+    files: BrowserFileAccess(),
   ));
 }
