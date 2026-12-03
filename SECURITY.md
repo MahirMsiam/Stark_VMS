@@ -18,7 +18,7 @@ Trust boundaries: browser → API (HTTPS, bearer token), API → MySQL (TLS, `ss
 
 ## Security requirements matrix
 
-Status: **PASS** verified by a test or by reading the code/configuration · **FAIL** a control is missing or weak (accepted risks are listed below) · **NOT VERIFIED** no evidence yet, and why · **NOT APPLICABLE** with the reason in the row. **Only the rows added or changed on 2026-12-03 (list query abuse, lost updates, mass assignment, unknown company, MFA, and the SQL-injection wording; later, driver personal data, search as an oracle, the assignment race, referential integrity and date-range validation; on 2026-12-04, maintenance authorization, input and history, audit logging and backups) were re-checked in the change that introduced them.** Every other status is carried over from the previous review and was not re-checked: in particular rows whose evidence is a CI job (CodeQL, Trivy, gitleaks, SBOM) and rows that depend on the live hosting setup (TLS/HSTS, `sslMode=REQUIRED`, frontend headers, database grants, backups, the manual audit-log check). CI on a pushed branch re-runs the CI-backed ones; the hosting-backed ones need a check on the deployed system.
+Status: **PASS** verified by a test or by reading the code/configuration · **FAIL** a control is missing or weak (accepted risks are listed below) · **NOT VERIFIED** no evidence yet, and why · **NOT APPLICABLE** with the reason in the row. **Only the rows added or changed on 2026-12-03 (list query abuse, lost updates, mass assignment, unknown company, MFA, and the SQL-injection wording; later, driver personal data, search as an oracle, the assignment race, referential integrity and date-range validation; on 2026-12-04, maintenance authorization, input and history, audit logging, backups, and the frontend hosting rows: clickjacking, security headers, TLS and the deploy credential) were re-checked in the change that introduced them.** Every other status is carried over from the previous review and was not re-checked: in particular rows whose evidence is a CI job (CodeQL, Trivy, gitleaks, SBOM) and rows that depend on the live hosting setup (TLS/HSTS, `sslMode=REQUIRED`, frontend headers, database grants, backups, the manual audit-log check). CI on a pushed branch re-runs the CI-backed ones; the hosting-backed ones need a check on the deployed system.
 
 | Threat / control | Applicability | Risk | Mitigation | Verification | Status | Owner |
 |---|---|---|---|---|---|---|
@@ -26,7 +26,7 @@ Status: **PASS** verified by a test or by reading the code/configuration · **FA
 | NoSQL injection | — | — | No NoSQL store | — | NOT APPLICABLE | Project owner |
 | XSS | Flutter UI | Medium | Flutter renders text, not HTML; API returns JSON with `CSP: default-src 'none'` | `AuthSecurityTests.responsesCarrySecurityHeaders` | PASS | Project owner |
 | CSRF | API | Low | Stateless bearer tokens, no cookies → CSRF not applicable; CSRF filter disabled on purpose | `SecurityConfig` comment | PASS | Project owner |
-| Clickjacking | Frontend + API | Low | `frame-ancestors 'none'`, `X-Frame-Options: DENY` (`vms_stark/web/_headers`, API CSP) | Header test (API); `curl -I` the Cloudflare site after its first deploy | PASS (API) · NOT VERIFIED (frontend on Cloudflare) | Project owner |
+| Clickjacking | Frontend + API | Low | `frame-ancestors 'none'`, `X-Frame-Options: DENY` (`vms_stark/web/_headers`, API CSP) | Header test (API); `curl -I` of the live Cloudflare site (2026-12-04) | PASS | Project owner |
 | SSRF / open redirect | — | — | API makes no outbound calls and has no redirect parameters | Code review | NOT APPLICABLE | Project owner |
 | Path traversal / command injection | — | — | No file paths or shell calls from user input | Code review, CodeQL | NOT APPLICABLE | Project owner |
 | IDOR / BOLA | Vehicles | High | Vehicles are company-wide (no per-user ownership); access is by role | `viewerCanReadButNotChangeVehicles` | PASS | Project owner |
@@ -43,8 +43,8 @@ Status: **PASS** verified by a test or by reading the code/configuration · **FA
 | Server-side validation | All inputs | Medium | Bean Validation on DTOs, enums parsed strictly, DB constraints as final guard | `VehicleRequestValidationTests`, `MySqlMigrationTests` | PASS | Project owner |
 | Safe error handling | API | Medium | One ProblemDetail shape; no stack traces/SQL in responses; `requestId` links to the log | `GlobalExceptionHandlerTests` | PASS | Project owner |
 | CORS | API | Medium | Explicit origins (`CORS_ALLOWED_ORIGINS`), methods and headers | `CorsConfigTests`, preflight test | PASS | Project owner |
-| Security headers | API + frontend | Medium | API: CSP, HSTS, nosniff, `Referrer-Policy: no-referrer`. Frontend: CSP (partial), XFO, nosniff, Referrer/Permissions-Policy | Header test; see R4 | PASS (API) · NOT VERIFIED (frontend on Cloudflare) · FAIL (frontend CSP, accepted: R4) | Project owner |
-| HTTPS / TLS | All traffic | Medium | Render and Cloudflare terminate TLS; HSTS set by the API and by `_headers`; DB URL with `sslMode=REQUIRED` | Deployment checklist (README); `curl -I` after the first Cloudflare deploy | PASS (API, DB) · NOT VERIFIED (frontend on Cloudflare) | Project owner |
+| Security headers | API + frontend | Medium | API: CSP, HSTS, nosniff, `Referrer-Policy: no-referrer`. Frontend: CSP (partial), XFO, nosniff, Referrer/Permissions-Policy | Header test (API); `curl -I` of `/` and `/main.dart.js` on the live site (2026-12-04); see R4 | PASS (API, frontend headers) · FAIL (frontend CSP, accepted: R4) | Project owner |
+| HTTPS / TLS | All traffic | Medium | Render and Cloudflare terminate TLS; HSTS set by the API and by `_headers`; DB URL with `sslMode=REQUIRED` | Deployment checklist (README); `curl -I` of the live frontend (2026-12-04). Plain HTTP is answered, not redirected: browsers force HTTPS for every `.dev` address | PASS | Project owner |
 | Encryption at rest | DB | Medium | Provided by the hosted MySQL provider | Provider settings | NOT VERIFIED (R5) | Project owner |
 | Secret management | Backend | High | Secrets only in env vars / git-ignored `.env`; nothing secret in the frontend bundle (`API_BASE_URL` is public by design) | gitleaks (CI) | PASS | Project owner |
 | Secret rotation | `JWT_SECRET`, DB password | Medium | Rotate by changing the Render env var + redeploy (rotating `JWT_SECRET` signs everyone out) | Runbook below | PASS | Project owner |
@@ -61,7 +61,7 @@ Status: **PASS** verified by a test or by reading the code/configuration · **FA
 | IaC scanning | Dockerfile | Low | Trivy misconfig | CI `dependencies` | PASS | Project owner |
 | License compliance | Dependencies | Low | Trivy license scanner (fails on restricted licenses) | CI `dependencies` | PASS | Project owner |
 | SBOM | Backend | Low | CycloneDX JSON, uploaded as CI artifact | CI `backend` | PASS (backend) · FAIL (frontend, accepted: R6) | Project owner |
-| Deploy credential | Cloudflare API token | High | Token limited to *Workers Scripts: Edit* on one account (owner setup); stored in the GitHub `production` environment, which only `main` may use; given to the deploy step only; third-party actions in that job pinned to a commit | Read the workflow; the token's scope and the environment's branch rule are settings only the owner can see | NOT VERIFIED (settings) · FAIL (unpinned tool dependencies, accepted: R9) | Project owner |
+| Deploy credential | Cloudflare API token | High | Token limited to *Workers Scripts: Edit* on one account (owner setup); stored in the GitHub `production` environment, which only `main` may use; given to the deploy step only; third-party actions in that job pinned to a commit | Workflow read; GitHub's public API on 2026-12-04 shows `production` limited to `main` (F4). Token scope and where the secrets are stored are visible only to the owner | PASS (branch rule) · NOT VERIFIED (token scope, secret location) · FAIL (unpinned tool dependencies, accepted: R9) | Project owner |
 | List query abuse (injection through `sort`/`q`, oversized pages, wildcard scans) | `GET /api/vehicles` | Medium | `sort` is an allow-list (never a field name from the client), `size` ≤ 100, `q` ≤ 30 characters, `%`/`_` escaped, every value bound as a query parameter, bad values → `400` with fixed messages (no class or SQL names) | `VehicleSearchTests` (H2); also run by hand on MySQL 8.4.9 (2026-12-03, scratch instance); mutation check: removing the escaping fails `searchTreatsWildcardCharactersLiterally` | PASS | Project owner |
 | Lost updates / concurrent edits | Vehicle `PUT` | Medium | Optimistic locking: `version` column; `PUT` must send the version it read; stale or missing → `409 STALE_VERSION`; the database re-checks at write time | `VehicleServiceTests` (3), `VehicleControllerTests.staleVersion…`, `VehicleRepositoryTests.databaseRefusesASaveMadeFromAnOlderVersion` (real H2), stale `409` by hand on MySQL | PASS | Project owner |
 | Mass assignment / over-posting | Vehicle writes | Medium | The request record lists every accepted field; `id` and `version` are never copied onto the entity from the body (`version` is only compared) | `VehicleRequest`, `VehicleControllerTests` | PASS | Project owner |
@@ -87,7 +87,7 @@ Status: **PASS** verified by a test or by reading the code/configuration · **FA
 | **Medium / Low** | MEDIUM/LOW CVEs, HIGH without a fix yet | Does not block. Dependabot PR or next planned update. |
 
 Enforcement: CI fails the job → branch protection blocks the merge → Render "Auto-Deploy: After CI Checks Pass"
-blocks the deploy (both settings: see README → Deployment).
+blocks the deploy (both settings: see README → Deployment). Branch protection: the `checks` ruleset on `main`, verified active on 2026-12-04 (F5).
 **No finding is suppressed** (`.trivyignore`, CodeQL dismissal) without an entry under *Accepted risks* naming the
 finding, the reason, the owner and a review date.
 
@@ -111,6 +111,13 @@ finding, the reason, the owner and a review date.
 | F1 | The API accepted any text as a vehicle's company | Low | `company` was validated only for length. A typo or a request made without the app created a company that exists nowhere else; filtering and reports by company would silently miss those vehicles | Company list in the database, checked on create and update, plus a foreign key. `VehicleServiceTests`, `VehicleControllerTests.unknownCompanyIsRejected…`; FK refusal seen on MySQL 8.4.9 | Existing rows with a company outside the list are kept (the migration adds their names to the list). Company management has no screen yet |
 | F2 | Two people editing one vehicle could silently overwrite each other | Medium (integrity) | `PUT` replaced the whole record with no check of what the editor had read | Optimistic locking (see matrix) | A form open for a long time shows a clear "someone else changed this vehicle" message; the user must reload |
 | F3 | Masked driver details could have been recovered through search | Medium | Found while writing the viewer test, **before release**: the first design let every signed-in user's search match licence numbers ("contains"), so a viewer could find a hidden number by guessing it character by character | A non-admin's search covers names only (`DriverSpecifications`); sorting by phone or licence number is not offered. The test fails if this is reverted (mutation-checked) | None known |
+
+## Findings fixed (2026-12-04, repository settings)
+
+| ID | Finding | Severity | Root cause and impact | Fix and evidence | Residual risk |
+|---|---|---|---|---|---|
+| F4 | The `production` environment had no deployment branch rule | Medium | The first deploy run created the environment with no rules, so a workflow on any branch could name it and read the Cloudflare token (needs write access to the repository) | Deployment branches limited to `main`; confirmed by GitHub's public API at 21:16 and 21:19 UTC on 2026-12-03 | That both secrets are environment secrets (not repository secrets) rests on the owner's report; repository admins can bypass environment rules |
+| F5 | `main` was not protected | Medium | The `checks` ruleset existed but was disabled, so changes could land without passing CI | Ruleset set to Active: no deletion, no force push, the six CI checks required on an up-to-date branch; confirmed by GitHub's public API at 21:19 UTC on 2026-12-03 | No pull request is required, so a commit that already passed the checks on another branch can be pushed straight to `main` |
 
 ## Verification record (2026-12-03, this change)
 
@@ -149,6 +156,16 @@ finding, the reason, the owner and a review date.
 | Migrations V8-V10 on MySQL 8.4.9 (throwaway instance, restored 2026-12-04 production dump) | applied; the app started with schema validation; totals, reminders, stale edit 409, delete refusals, foreign key |
 | Mutation checks | removing the vehicle id from the record lookup, the delete rule, the role check on add, the version check, the per-type rule of the reminder, or the future-date check each failed its test |
 | **NOT VERIFIED** | CI; **TiDB v8.5.3** (V10, its foreign key, the reminder subquery); hosted production; a viewer's screens in a browser; screen-reader and contrast audit; timing with large histories |
+
+## Verification record (2026-12-04, frontend on Cloudflare)
+
+| What | Result |
+|---|---|
+| CI on `main` at `75a3cb0` (PR #12), including the deploy | all seven jobs succeeded, after a first run that stopped because `API_BASE_URL` was not set |
+| Live site `https://stark-vms.starkgroup-vms.workers.dev` | six security headers with the intended values; `max-age=0, must-revalidate`; `/_headers` 404; build contains the maintenance code and the Render API address; CORS preflight 200; login page renders without console errors |
+| Sign-in and maintenance on the live site | works (owner's report) |
+| `flutter test` and CI for maintenance | passed on PR #11 (corrects the maintenance record above, written before they ran) |
+| **NOT VERIFIED** | the token's scope; Render's Auto-Deploy setting; a rollback; TiDB beyond what the owner used |
 
 ## Runbook: secret leaked or suspected
 

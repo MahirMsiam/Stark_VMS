@@ -27,8 +27,9 @@ If any of these is exceeded by 10×, revisit the targets and the "N/A" decisions
 | **Accessibility & Usability** | Every control reachable by keyboard and named for screen readers; no information by color alone; list and forms usable at tablet width (800 px) | Semantic labels/tooltips on actions (`Edit <number>`, `Next page`), status shown as text + color, widget tests at 800 px | `widget_test.dart` (tablet-width test, labelled controls). **NOT VERIFIED:** no screen-reader or automated contrast audit has been run |
 | **Maintainability** | Every change passes `./mvnw verify` + `flutter analyze` + `flutter test`; layers stay separate (controller → service → repository; screens → repository interface) | CI | CI green; no screen imports HTTP code; no controller holds business rules |
 
-Cold start: the first request after the free instance sleeps takes up to ~60 s. This is a hosting limit, not an
-application SLO; the keep-alive job reduces it.
+Cold start: the first request after the free instance sleeps can take **over 100 s** (seen twice on 2026-12-04; ~60 s was
+assumed before). This is a hosting limit, not an application SLO. The keep-alive job does not reliably prevent it:
+GitHub's run list showed only a few scheduled runs over several days, far fewer than one every 10 minutes.
 
 ## Infrastructure decisions
 
@@ -41,7 +42,7 @@ application SLO; the keep-alive job reduces it.
 | Centralized error handling | Required ✅ | `GlobalExceptionHandler` (ProblemDetail) |
 | Request IDs + structured logs | Required ✅ | `X-Request-Id`, ECS JSON logs in the container |
 | Rate limiting | Required ✅ (login only) | Login is the only expensive, public endpoint. Optional for the rest: add if abuse is seen |
-| Timeouts | Required ✅ | Frontend 15 s per request; DB pool (HikariCP) default timeouts |
+| Timeouts | Required ✅ | Frontend 15 s, **but only for reading the response body: waiting for the response is not covered** (fix planned in phase 4); DB pool (HikariCP) default timeouts |
 | DB migrations + rollback | Required ✅ | Flyway, forward-only; rollback = a new migration that reverses the change |
 | Connection pooling | Required ✅ | HikariCP (Spring Boot default) |
 | Indexing | Required ✅ | Unique index on `vehicle_number` and `users.email`; indexes on `status`, `type` and (via its foreign key) `company` for the list filters and the per-status counts. Search is a "contains" match that no ordinary index serves: it scans, measured at ~15 ms for 5,000 rows. Drivers: unique `licence_number`, indexes on `status` and `licence_expiry`; `vehicles.driver_id` is unique (one vehicle per driver); history: `(vehicle_id, assigned_at)` and `(driver_id, assigned_at)` |
