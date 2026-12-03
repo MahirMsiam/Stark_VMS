@@ -118,8 +118,8 @@ Both are repository settings only the owner can change. Exploiting F4 needs writ
 
 | ID | Finding | Severity | Root cause and impact | Smallest fix | How it will be verified |
 |---|---|---|---|---|---|
-| F4 | The `production` environment has no deployment branch rule | Medium | The first deploy run created the environment with no rules. A workflow on **any** branch of this repository can name it and read the Cloudflare token | Settings → Environments → `production` → Deployment branches and tags → Selected branches → `main` | The public API shows a branch policy for the environment |
-| F5 | `main` is not protected | Medium | Never configured. Changes can be pushed or merged without passing CI, against the severity policy above | Settings → Rules (or Branches): require a pull request and the six CI checks for `main` (not the deploy job) | The public API shows the rule on `main` |
+| F4 | The `production` environment has no deployment branch rule | Medium | The first deploy run created the environment with no rules. A workflow on **any** branch of this repository can name it and read the Cloudflare token | Settings → Environments → `production` → Deployment branches and tags → Selected branches → `main`. Also confirm both Cloudflare secrets are **environment** secrets of `production`, not repository secrets (which every workflow can read, whatever the environment allows); move them if not | The public API shows a branch policy for the environment; the owner confirms where the secrets are |
+| F5 | `main` is not protected | Medium | Never configured. Changes can be pushed or merged without passing CI, against the severity policy above | Settings → Rules (or Branches): for `main`, require a pull request with **0 approvals** (the owner merges their own) and the six CI checks, named exactly as the jobs in `ci.yml` (not the deploy job) | The public API shows the rule on `main` |
 
 ## Verification record (2026-12-03, this change)
 
