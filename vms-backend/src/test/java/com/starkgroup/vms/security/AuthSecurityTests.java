@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -33,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.starkgroup.vms.dto.LoginRequest;
@@ -336,6 +338,59 @@ class AuthSecurityTests {
 		mvc.perform(get(vehicle + "/maintenance").header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isOk())
 				.andExpect(jsonPath("$.records.totalItems").value(1))
 				.andExpect(jsonPath("$.totalCost").value(100.0));
+	}
+
+	private static MockMultipartFile scan() {
+		return new MockMultipartFile("file", "scan.pdf", "application/pdf", "%PDF-1.7".getBytes());
+	}
+
+	private String createVehicleAs(String admin, String number) throws Exception {
+		return mvc.perform(post("/api/vehicles").header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"vehicleNumber":"%s","company":"Stark Motors","type":"CAR","brand":"Toyota","model":"Premio","status":"ACTIVE"}"""
+						.formatted(number)))
+				.andReturn().getResponse().getHeader("Location");
+	}
+
+	@Test
+	void documentEndpointsRequireAToken() throws Exception {
+		mvc.perform(get("/api/vehicles/1/documents")).andExpect(status().isUnauthorized());
+		mvc.perform(multipart("/api/vehicles/1/documents").file(scan()).param("type", "OTHER"))
+				.andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/vehicles/1/documents/1/file")).andExpect(status().isUnauthorized());
+		mvc.perform(delete("/api/vehicles/1/documents/1")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void viewerCanListAndDownloadDocumentsButNotChangeThem() throws Exception {
+		String admin = "Bearer " + token();
+		String vehicle = createVehicleAs(admin, "VIEW-0004");
+		String document = mvc.perform(multipart(vehicle + "/documents").file(scan()).param("type", "OTHER")
+				.header(HttpHeaders.AUTHORIZATION, admin))
+				.andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location");
+		users.save(AppUser.create("viewer@test.local", passwordEncoder.encode(PASSWORD), Role.VIEWER));
+		String body = login("viewer@test.local", PASSWORD).andReturn().getResponse().getContentAsString();
+		String viewer = "Bearer " + body.replaceAll(".*\"accessToken\":\"([^\"]+)\".*", "$1");
+
+		mvc.perform(multipart(vehicle + "/documents").file(scan()).param("type", "OTHER")
+				.header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isForbidden());
+		mvc.perform(delete(document).header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isForbidden());
+		mvc.perform(get(vehicle + "/documents").header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1));
+		mvc.perform(get(document + "/file").header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isOk());
+	}
+
+	@Test
+	void downloadCarriesNosniffAndNoStore() throws Exception {
+		String admin = "Bearer " + token();
+		String document = mvc.perform(multipart(createVehicleAs(admin, "AUTH-0002") + "/documents").file(scan())
+				.param("type", "OTHER").header(HttpHeaders.AUTHORIZATION, admin))
+				.andReturn().getResponse().getHeader("Location");
+		mvc.perform(get(document + "/file").header(HttpHeaders.AUTHORIZATION, admin))
+				.andExpect(status().isOk())
+				.andExpect(header().string("X-Content-Type-Options", "nosniff"))
+				.andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+				.andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("attachment")));
 	}
 
 	@Test

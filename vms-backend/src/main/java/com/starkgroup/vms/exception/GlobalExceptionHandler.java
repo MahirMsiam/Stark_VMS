@@ -18,6 +18,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import com.starkgroup.vms.config.RequestIdFilter;
@@ -85,6 +86,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Validation failed");
 		problem.setProperty("errors", Map.of(ex.getField(), ex.getMessage()));
 		return problem;
+	}
+
+	/** A multipart body the server could not read (cut off, bad boundary). Too-large uploads are handled separately. */
+	@ExceptionHandler(MultipartException.class)
+	public ProblemDetail handleUnreadableUpload(MultipartException ex) {
+		return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "The upload could not be read. Please try again.");
 	}
 
 	/** Conflicts raised with their own code (drivers, assignments, maintenance). */
