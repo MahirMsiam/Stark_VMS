@@ -7,16 +7,21 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.util.unit.DataSize;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.starkgroup.vms.config.CurrentUser;
 import com.starkgroup.vms.dto.DocumentRequest;
 import com.starkgroup.vms.dto.DocumentResponse;
 import com.starkgroup.vms.entity.DocumentFile;
 import com.starkgroup.vms.entity.DocumentType;
 import com.starkgroup.vms.entity.Vehicle;
 import com.starkgroup.vms.entity.VehicleDocument;
+import com.starkgroup.vms.exception.ConflictException;
 import com.starkgroup.vms.exception.InvalidFieldException;
 import com.starkgroup.vms.exception.ResourceNotFoundException;
 import com.starkgroup.vms.repository.DocumentFileRepository;
@@ -40,9 +45,17 @@ public class DocumentService {
 	private final ExpiryRules expiry;
 	private final Clock clock;
 	private final AuditLog audit;
+	private final UploadThrottle throttle;
+	private final int maxPerVehicle;
+	private final long maxTotalBytes;
 
 	public DocumentService(DocumentRepository documents, DocumentFileRepository files, VehicleRepository vehicles,
-			ExpiryRules expiry, Clock clock, AuditLog audit) {
+			ExpiryRules expiry, Clock clock, AuditLog audit, UploadThrottle throttle,
+			@Value("${app.documents.max-per-vehicle}") int maxPerVehicle,
+			@Value("${app.documents.max-total}") DataSize maxTotal) {
+		this.throttle = throttle;
+		this.maxPerVehicle = maxPerVehicle;
+		this.maxTotalBytes = maxTotal.toBytes();
 		this.documents = documents;
 		this.files = files;
 		this.vehicles = vehicles;
@@ -63,12 +76,14 @@ public class DocumentService {
 	}
 
 	public DocumentResponse add(Long vehicleId, DocumentRequest request, MultipartFile file) {
+		throttle.check(CurrentUser.name());
 		Vehicle vehicle = getVehicle(vehicleId);
 		if (file == null || file.isEmpty()) {
 			throw new InvalidFieldException("file", "Choose a file to upload");
 		}
 		UploadedFile checked = UploadedFile.checked(file.getOriginalFilename(), file.getContentType(), bytesOf(file));
 		checkDates(request);
+		checkLimits(vehicleId, checked.content().length);
 		VehicleDocument saved = documents.saveAndFlush(VehicleDocument.create(vehicle, request.type(),
 				request.documentNumber(), request.issueDate(), request.expiryDate(), checked.fileName(),
 				checked.contentType(), checked.content().length, Instant.now(clock)));
@@ -106,6 +121,21 @@ public class DocumentService {
 		}
 		int byDate = newer.getExpiryDate().compareTo(older.getExpiryDate());
 		return byDate > 0 || (byDate == 0 && newer.getId() > older.getId());
+	}
+
+	/**
+	 * Checked before writing. shortcut: two uploads at the same moment can each pass and overshoot a limit by one file;
+	 * lock or re-check after insert if the limits ever need to be exact.
+	 */
+	private void checkLimits(Long vehicleId, int size) {
+		if (documents.countByVehicleId(vehicleId) >= maxPerVehicle) {
+			throw new ConflictException("TOO_MANY_DOCUMENTS",
+					"This vehicle already has " + maxPerVehicle + " documents. Delete old ones to add more.");
+		}
+		if (documents.totalSizeBytes() + size > maxTotalBytes) {
+			throw new ConflictException("STORAGE_FULL",
+					"Document storage is full. Delete documents that are no longer needed, then try again.");
+		}
 	}
 
 	private void checkDates(DocumentRequest request) {

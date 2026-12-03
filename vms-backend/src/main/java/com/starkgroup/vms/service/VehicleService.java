@@ -23,6 +23,7 @@ import com.starkgroup.vms.exception.ResourceNotFoundException;
 import com.starkgroup.vms.exception.StaleVehicleException;
 import com.starkgroup.vms.exception.UnknownCompanyException;
 import com.starkgroup.vms.repository.CompanyRepository;
+import com.starkgroup.vms.repository.DocumentRepository;
 import com.starkgroup.vms.repository.MaintenanceRepository;
 import com.starkgroup.vms.repository.VehicleAssignmentRepository;
 import com.starkgroup.vms.repository.VehicleRepository;
@@ -37,14 +38,16 @@ public class VehicleService {
 	private final CompanyRepository companies;
 	private final VehicleAssignmentRepository assignments;
 	private final MaintenanceRepository maintenance;
+	private final DocumentRepository documents;
 	private final AuditLog audit;
 
 	public VehicleService(VehicleRepository repository, CompanyRepository companies, VehicleAssignmentRepository assignments,
-			MaintenanceRepository maintenance, AuditLog audit) {
+			MaintenanceRepository maintenance, DocumentRepository documents, AuditLog audit) {
 		this.repository = repository;
 		this.companies = companies;
 		this.assignments = assignments;
 		this.maintenance = maintenance;
+		this.documents = documents;
 		this.audit = audit;
 	}
 
@@ -108,12 +111,15 @@ public class VehicleService {
 
 	public void delete(Long id) {
 		Vehicle vehicle = getVehicle(id);
-		// A vehicle with history (drivers or maintenance) is retired (Inactive), never deleted.
+		// A vehicle with history (drivers, maintenance or documents) is retired (Inactive), never deleted.
 		if (assignments.existsByVehicleId(id)) {
 			throw hasHistory(vehicle, "assignment");
 		}
 		if (maintenance.existsByVehicleId(id)) {
 			throw hasHistory(vehicle, "maintenance");
+		}
+		if (documents.existsByVehicleId(id)) {
+			throw hasHistory(vehicle, "document");
 		}
 		repository.delete(vehicle);
 		audit.record("DELETE", "vehicle", id);

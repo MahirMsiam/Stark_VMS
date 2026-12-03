@@ -40,8 +40,11 @@ import org.springframework.web.context.WebApplicationContext;
 import com.jayway.jsonpath.JsonPath;
 import com.starkgroup.vms.repository.DocumentRepository;
 
-/** Documents on the real schema (H2). The clock is already 4 Dec 2026 in Dhaka (still the 3rd in UTC). */
-@SpringBootTest
+/**
+ * Documents on the real schema (H2). The clock is already 4 Dec 2026 in Dhaka (still the 3rd in UTC). The upload limit
+ * is raised because every test signs in as the same admin (the limit itself: DocumentLimitTests).
+ */
+@SpringBootTest(properties = "app.upload.max-attempts=1000")
 @ActiveProfiles("h2")
 @Transactional
 @WithMockUser(username = "admin@test.local", roles = "ADMIN")
@@ -249,5 +252,16 @@ class DocumentControllerTests {
 		long v = createVehicle("DOC-0009");
 		mvc.perform(post(url(v)).contentType(MediaType.APPLICATION_JSON).content("{}"))
 				.andExpect(status().isUnsupportedMediaType());
+	}
+
+	@Test
+	void aVehicleWithDocumentsCannotBeDeleted() throws Exception {
+		long v = createVehicle("DOC-0010");
+		long id = add(v, "type", "OTHER");
+		mvc.perform(delete("/api/vehicles/" + v)).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("VEHICLE_HAS_HISTORY"))
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("document history")));
+		mvc.perform(delete(url(v) + "/" + id)).andExpect(status().isNoContent());
+		mvc.perform(delete("/api/vehicles/" + v)).andExpect(status().isNoContent());
 	}
 }
