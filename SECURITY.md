@@ -9,6 +9,7 @@ Scope: `vms-backend` (Spring Boot API on Render), `vms_stark` (Flutter Web on Ne
 |---|---|---|
 | Vehicle records | Internet strangers, a signed-in user with too much access | Unauthorized read/change/delete, injection |
 | Driver personal data (phone, licence number, address) | Internet strangers, a signed-in viewer who should not see contact details | Reading it without permission; recovering a masked value by searching or guessing |
+| Maintenance records (costs, workshops, notes) | Internet strangers, a signed-in viewer | Unauthorized change or deletion; reaching a record through another vehicle |
 | Admin account | Internet strangers (the login is public) | Password guessing, stolen token |
 | Secrets (DB password, `JWT_SECRET`) | Anyone with repo or log access | Leak via git, logs, frontend bundle |
 | Availability | Anyone | Request floods against login (BCrypt is CPU-heavy) |
@@ -17,7 +18,7 @@ Trust boundaries: browser → API (HTTPS, bearer token), API → MySQL (TLS, `ss
 
 ## Security requirements matrix
 
-Status: **PASS** verified by a test or by reading the code/configuration · **FAIL** a control is missing or weak (accepted risks are listed below) · **NOT VERIFIED** no evidence yet, and why · **NOT APPLICABLE** with the reason in the row. **Only the rows added or changed on 2026-12-03 (list query abuse, lost updates, mass assignment, unknown company, MFA, and the SQL-injection wording; later, driver personal data, search as an oracle, the assignment race, referential integrity and date-range validation) were re-checked in the change that introduced them.** Every other status is carried over from the previous review and was not re-checked: in particular rows whose evidence is a CI job (CodeQL, Trivy, gitleaks, SBOM) and rows that depend on the live hosting setup (TLS/HSTS, `sslMode=REQUIRED`, Netlify headers, database grants, backups, the manual audit-log check). CI on a pushed branch re-runs the CI-backed ones; the hosting-backed ones need a check on the deployed system.
+Status: **PASS** verified by a test or by reading the code/configuration · **FAIL** a control is missing or weak (accepted risks are listed below) · **NOT VERIFIED** no evidence yet, and why · **NOT APPLICABLE** with the reason in the row. **Only the rows added or changed on 2026-12-03 (list query abuse, lost updates, mass assignment, unknown company, MFA, and the SQL-injection wording; later, driver personal data, search as an oracle, the assignment race, referential integrity and date-range validation; on 2026-12-04, maintenance authorization, input and history, audit logging and backups) were re-checked in the change that introduced them.** Every other status is carried over from the previous review and was not re-checked: in particular rows whose evidence is a CI job (CodeQL, Trivy, gitleaks, SBOM) and rows that depend on the live hosting setup (TLS/HSTS, `sslMode=REQUIRED`, Netlify headers, database grants, backups, the manual audit-log check). CI on a pushed branch re-runs the CI-backed ones; the hosting-backed ones need a check on the deployed system.
 
 | Threat / control | Applicability | Risk | Mitigation | Verification | Status | Owner |
 |---|---|---|---|---|---|---|
@@ -49,8 +50,8 @@ Status: **PASS** verified by a test or by reading the code/configuration · **FA
 | Secret rotation | `JWT_SECRET`, DB password | Medium | Rotate by changing the Render env var + redeploy (rotating `JWT_SECRET` signs everyone out) | Runbook below | PASS | Project owner |
 | File upload security | — | — | No uploads | — | NOT APPLICABLE | Project owner |
 | PII minimization | Users, drivers | Medium | Users: only email + password hash (passwords never logged; `LoginRequest.toString` masks). Drivers: name, phone, licence number, licence expiry, optional address; **no national ID**; phone and licence number masked and address omitted for non-admins; audit lines hold ids only | `passwordIsStoredOnlyAsBcryptHash`, `viewerSeesMaskedDriverDetailsAndCannotChangeDrivers` | PASS | Project owner |
-| Audit logging | Vehicle, driver and assignment writes | Low | `AUDIT` log line: user, action (`CREATE`, `UPDATE`, `DELETE`, `ASSIGN`, `UNASSIGN`), entity, id; no record contents and no personal data; `X-Request-Id` on every line. Assignments are also kept in the history table with who made them | `AssignmentControllerTests` for the history table (who, when). The `AUDIT` log lines for the new actions were not observed and have no test | PASS (history table) · NOT VERIFIED (log lines for the new actions) | Project owner |
-| Backups / restore | DB | Medium | Hosted MySQL provider backups | Restore test not yet done | NOT VERIFIED (R5) | Project owner |
+| Audit logging | Vehicle, driver, assignment and maintenance writes | Low | `AUDIT` log line: user, action (`CREATE`, `UPDATE`, `DELETE`, `ASSIGN`, `UNASSIGN`), entity, id; no record contents and no personal data; `X-Request-Id` on every line. Assignments are also kept in the history table with who made them. A maintenance record has no stored author or deletion trail beyond these log lines | `AssignmentControllerTests` for the history table; maintenance `CREATE`/`UPDATE` lines read by hand on 2026-12-04 (ids only). `DELETE`, `ASSIGN`, `UNASSIGN` lines not read | PASS (maintenance create/update) · NOT VERIFIED (other new lines) | Project owner |
+| Backups / restore | DB | Medium | Manual `mysqldump` of the production TiDB before each release (the free tier has no manual backups) | The 2026-12-04 dump was restored into a throwaway MySQL 8.4.9 and migrated. Restoring into TiDB has not been tried | NOT VERIFIED (TiDB restore, R5) | Project owner |
 | Least privilege (runtime) | Container + DB | Medium | Container runs as uid 1000, JRE only; DB user `vms_app` has rights on `stark_vms` only; CI jobs `contents: read` | Dockerfile, setup SQL | PASS | Project owner |
 | Health endpoint exposure | API | Low | Public `/actuator/health` shows only `UP`/`DOWN`; other actuator endpoints not exposed | `HealthCheckTests` | PASS | Project owner |
 | SAST | Code | Medium | CodeQL `security-extended` (Java) | CI `codeql` | PASS | Project owner |
@@ -72,6 +73,9 @@ Status: **PASS** verified by a test or by reading the code/configuration · **FA
 | History cannot be destroyed or contradicted | Vehicles, drivers, `vehicle_assignments` | Medium | Foreign keys; a vehicle or driver with any assignment cannot be deleted (409, set Inactive instead); an assigned one cannot be set Inactive; `AssignmentService` is the only writer of the log and of `vehicles.driver_id`, in one transaction | `recordsWithHistoryCannotBeDeletedButOthersCan`, `anAssignedVehicleOrDriverCannotBeSetInactive`, `historyMatchesCurrentAssignmentThroughout` (mutation check: not closing the old assignment fails it); foreign-key refusal seen on MySQL | PASS | Project owner |
 | Dates the database cannot store | Driver licence expiry | Low | `@YearBetween` 2000-2100 on the request; otherwise year 9999 would be a server error | `expiryYearMustBeReasonable`, `invalidBodyReturnsFieldErrors` | PASS | Project owner |
 | Expiry judged on the wrong day | Licence status, assignment rules | Low | One `ExpiryRules` with an injected clock in `APP_TIME_ZONE` (default Asia/Dhaka); servers run in UTC | `ExpiryRulesTests.expiryIsJudgedInDhakaNotUtc` and the licence filter test with a fixed clock | PASS | Project owner |
+| Authorization on maintenance (RBAC, BOLA) | `/api/vehicles/{id}/maintenance/**` | High | Writes need ADMIN; reads need a token; a record is looked up by record id **and** vehicle id, so another vehicle's address gives 404. Viewers can read costs (decision) | `maintenanceEndpointsRequireAToken`, `viewerCanReadMaintenanceButCannotChangeIt`, `recordOfAnotherVehicleIsNotFound` (mutation checks: dropping the vehicle id or a role check fails them) | PASS | Project owner |
+| Maintenance input | `MaintenanceRequest`, `MaintenanceService` | Medium | Money is `BigDecimal` / `DECIMAL(12,2)`, non-negative, 2 decimals; lengths match columns; years 2000-2100; no future service date (business time zone); next due after service date; type is an enum | `invalidRecordsReturnFieldErrors`, `datesAreCheckedAgainstTodayAndEachOther`, `totalCostCoversAllPagesAndKeepsCents`, `largestAndZeroCostsAreAccepted` | PASS | Project owner |
+| Lost update and lost history in maintenance | `MaintenanceService`, `VehicleService.delete` | Medium | Version check on edit (409); a vehicle with records cannot be deleted (409, foreign key behind it). Admins **can** delete a record (to undo a wrong entry): only the log line remains | `staleOrUnversionedEditIsRefused`, `aVehicleWithMaintenanceCannotBeDeleted` (mutation checks); foreign-key refusal seen on MySQL 8.4.9 | PASS (H2, MySQL 8.4.9) · NOT VERIFIED (TiDB) | Project owner |
 
 ## Severity policy
 
@@ -129,6 +133,20 @@ finding, the reason, the owner and a review date.
 | MySQL behaviour (same instance) | 4 parallel assignment requests for one driver → exactly one `200` and three `409 DRIVER_ALREADY_ASSIGNED`, one vehicle with the driver and one open history row in the database; times stored as UTC and returned with `Z`; the three refusals; a foreign key stopped a direct `DELETE` of a driver with history |
 | Mutation checks | removing the unique key (all 4 racers won, 3 runs of 3), not closing the old assignment on a change, removing the viewer's search restriction, narrowing the lock-conflict catch back to optimistic-lock failures only, and restoring the old "every 409 is a duplicate number" mapping in the app: each made its test fail |
 | **NOT VERIFIED** | CI (including the Docker MySQL test); **TiDB v8.5.3** (migrations V8-V9, the foreign keys and the unique key with several NULLs: a TiDB branch test is still to be run by the owner); the hosted production database and Render/Netlify; a real browser run; screen-reader and contrast audit |
+
+## Verification record (2026-12-04, maintenance)
+
+| What | Result |
+|---|---|
+| Backend `./mvnw clean verify` | 110 run, 0 failed, **1 skipped** (`MySqlMigrationTests`, needs Docker) |
+| `flutter analyze` | no issues |
+| `flutter test` | **NOT VERIFIED locally**: Windows Application Control on this PC blocks `flutter_tester.exe` (it also blocked the unchanged `main`). The new widget and API tests have never run; CI is their first run |
+| Maintenance API mapping and money formatting | 16 checks passed in a throwaway script run by the plain Dart VM (not a substitute for the test suite) |
+| `flutter build web --release` | builds with `--no-tree-shake-icons` (the icon tool is blocked by the same policy; Netlify builds on Linux) |
+| Real browser (Chromium via Playwright) against a local backend on in-memory H2 | add record with the status box ticked, total and badge, vehicle became Maintenance, delete of the vehicle refused with the reason, edit, delete record with confirmation, delete vehicle; overdue badge; phone-width layout |
+| Migrations V8-V10 on MySQL 8.4.9 (throwaway instance, restored 2026-12-04 production dump) | applied; the app started with schema validation; totals, reminders, stale edit 409, delete refusals, foreign key |
+| Mutation checks | removing the vehicle id from the record lookup, the delete rule, the role check on add, the version check, the per-type rule of the reminder, or the future-date check each failed its test |
+| **NOT VERIFIED** | CI; **TiDB v8.5.3** (V10, its foreign key, the reminder subquery); hosted production; a viewer's screens in a browser; screen-reader and contrast audit; timing with large histories |
 
 ## Runbook: secret leaked or suspected
 

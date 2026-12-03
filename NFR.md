@@ -10,7 +10,7 @@ beyond that.
 |---|---|---|
 | Users | 1–10 internal staff, at most ~5 signed in at once | Single admin today; internal fleet tool |
 | Requests | Peak ~5 requests/s (page loads + saves) | 5 users × a few clicks per second at most |
-| Data | ≤ 5,000 vehicles (~1 MB) and ≤ 1,000 drivers; the assignment history adds about two rows per driver change (a few thousand a year), all grow slowly | Company fleet size |
+| Data | ≤ 5,000 vehicles (~1 MB) and ≤ 1,000 drivers; the assignment history adds about two rows per driver change (a few thousand a year); maintenance perhaps 10 records per vehicle per year (≤ 50,000 a year). All grow slowly | Company fleet size (assumed) |
 | Hosting | Render free web service (512 MB, 1 instance, sleeps when idle) · Netlify static · hosted MySQL 8 | README → Deployment |
 
 If any of these is exceeded by 10×, revisit the targets and the "N/A" decisions below.
@@ -53,6 +53,8 @@ application SLO; the keep-alive job reduces it.
 | Paging / search on the list | Required ✅ | Done server-side (page ≤ 100 rows, allow-listed sort, escaped search). Revisit full-text search if the fleet passes ~50,000 vehicles |
 | Concurrency control on edits | Required ✅ | Optimistic locking: a `version` column on vehicles and drivers; a save from an older version gets 409. Assigning a driver also checks the vehicle's version, and `UNIQUE(vehicles.driver_id)` is the final guard when two requests claim one driver. Chosen over row locks because edits are rare and a form can stay open for minutes |
 | Business time zone | Required ✅ | "Today" for licence and document expiry comes from one injected `Clock` in `APP_TIME_ZONE` (default `Asia/Dhaka`). Servers run in UTC, so using the server's own date would flip expiry six hours off. Timestamps in the history are stored in UTC and shown in the viewer's own zone |
+| Money | Required ✅ | `DECIMAL(12,2)` / `BigDecimal`, summed by the database. The Flutter app only displays and sends amounts, never adds them |
+| Maintenance totals and reminders | Required ✅ | Computed per vehicle on each read (`SUM` and one `NOT EXISTS` query over the `(vehicle_id, service_date)` index); no cached counters to drift. Not timed with large histories: NOT VERIFIED |
 | Test database parity | Required ✅ (with a known gap) | Tests run on H2 in `MODE=MySQL` (the migrations use MySQL/TiDB types such as `DATETIME(6)`), on real MySQL in CI (Docker) and, for risky migrations, by hand on a throwaway MySQL 8.4 with a restored copy of the production dump. **Production is TiDB**: it is verified only by running the backend against a TiDB branch. Until that is done for a release, TiDB behaviour is **NOT VERIFIED** |
 | Caching | N/A | Data changes on every save and is small; caching would add invalidation bugs for no gain |
 | Load balancer / horizontal scaling | N/A | One instance meets the workload; the app is stateless enough to add it later (move R3 counters first) |

@@ -7,6 +7,7 @@ import 'data/api_assignment_repository.dart';
 import 'data/api_client.dart';
 import 'data/api_company_repository.dart';
 import 'data/api_driver_repository.dart';
+import 'data/api_maintenance_repository.dart';
 import 'data/api_vehicle_repository.dart';
 
 /// Backend URL. Default = local Spring Boot. Override per environment at build time:
@@ -29,5 +30,6 @@ void main() {
     companies: ApiCompanyRepository(api),
     drivers: ApiDriverRepository(api),
     assignments: ApiAssignmentRepository(api),
+    maintenance: ApiMaintenanceRepository(api),
   ));
 }

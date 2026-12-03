@@ -300,6 +300,44 @@ class AuthSecurityTests {
 		mvc.perform(get(vehicle).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(jsonPath("$.driver").doesNotExist());
 	}
 
+	private static final String MAINTENANCE_BODY = """
+			{"serviceDate":"2026-01-01","type":"REPAIR","cost":100,"vendor":"Dhaka Motors","version":0}""";
+
+	@Test
+	void maintenanceEndpointsRequireAToken() throws Exception {
+		mvc.perform(get("/api/vehicles/1/maintenance")).andExpect(status().isUnauthorized());
+		mvc.perform(post("/api/vehicles/1/maintenance").contentType(MediaType.APPLICATION_JSON).content(MAINTENANCE_BODY))
+				.andExpect(status().isUnauthorized());
+		mvc.perform(put("/api/vehicles/1/maintenance/1").contentType(MediaType.APPLICATION_JSON).content(MAINTENANCE_BODY))
+				.andExpect(status().isUnauthorized());
+		mvc.perform(delete("/api/vehicles/1/maintenance/1")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void viewerCanReadMaintenanceButCannotChangeIt() throws Exception {
+		String admin = "Bearer " + token();
+		String vehicle = mvc.perform(post("/api/vehicles").header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"vehicleNumber":"VIEW-0003","company":"Stark Motors","type":"CAR","brand":"Toyota","model":"Premio","status":"ACTIVE"}"""))
+				.andReturn().getResponse().getHeader("Location");
+		String record = mvc.perform(post(vehicle + "/maintenance").header(HttpHeaders.AUTHORIZATION, admin)
+				.contentType(MediaType.APPLICATION_JSON).content(MAINTENANCE_BODY))
+				.andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location");
+		users.save(AppUser.create("viewer@test.local", passwordEncoder.encode(PASSWORD), Role.VIEWER));
+		String body = login("viewer@test.local", PASSWORD).andReturn().getResponse().getContentAsString();
+		String viewer = "Bearer " + body.replaceAll(".*\"accessToken\":\"([^\"]+)\".*", "$1");
+
+		mvc.perform(post(vehicle + "/maintenance").header(HttpHeaders.AUTHORIZATION, viewer).contentType(MediaType.APPLICATION_JSON)
+				.content(MAINTENANCE_BODY)).andExpect(status().isForbidden());
+		mvc.perform(put(record).header(HttpHeaders.AUTHORIZATION, viewer).contentType(MediaType.APPLICATION_JSON)
+				.content(MAINTENANCE_BODY)).andExpect(status().isForbidden());
+		mvc.perform(delete(record).header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isForbidden());
+		// Reading is allowed, and nothing the viewer tried changed anything.
+		mvc.perform(get(vehicle + "/maintenance").header(HttpHeaders.AUTHORIZATION, viewer)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.records.totalItems").value(1))
+				.andExpect(jsonPath("$.totalCost").value(100.0));
+	}
+
 	@Test
 	void responsesCarrySecurityHeaders() throws Exception {
 		mvc.perform(get("/api/vehicles").header(HttpHeaders.AUTHORIZATION, "Bearer " + token()).secure(true))
