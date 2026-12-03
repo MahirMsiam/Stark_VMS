@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,20 +8,26 @@ import 'package:vms_stark/app.dart';
 import 'package:vms_stark/auth/auth_service.dart';
 import 'package:vms_stark/data/assignment_repository.dart';
 import 'package:vms_stark/data/company_repository.dart';
+import 'package:vms_stark/data/document_repository.dart';
 import 'package:vms_stark/data/driver_repository.dart';
+import 'package:vms_stark/data/file_access.dart';
 import 'package:vms_stark/data/maintenance_repository.dart';
 import 'package:vms_stark/data/vehicle_repository.dart';
 import 'package:vms_stark/models/maintenance.dart';
 import 'package:vms_stark/models/vehicle.dart';
+import 'package:vms_stark/models/vehicle_document.dart';
 import 'package:vms_stark/models/vehicle_query.dart';
 import 'package:vms_stark/widgets/licence_badge.dart';
 import 'package:vms_stark/widgets/service_due_badge.dart';
+import 'package:vms_stark/widgets/documents_section.dart';
 import 'package:vms_stark/widgets/stat_card.dart';
 
 import 'support/fake_auth_service.dart';
 import 'support/fake_assignment_repository.dart';
 import 'support/fake_company_repository.dart';
+import 'support/fake_document_repository.dart';
 import 'support/fake_driver_repository.dart';
+import 'support/fake_file_access.dart';
 import 'support/fake_maintenance_repository.dart';
 import 'support/fake_vehicle_repository.dart';
 
@@ -35,6 +42,8 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
     DriverRepository? drivers,
     AssignmentRepository? assignments,
     MaintenanceRepository? maintenance,
+    DocumentRepository? documents,
+    FileAccess? files,
     AuthService? auth}) async {
   tester.view.physicalSize = size; // desktop-sized window by default
   tester.view.devicePixelRatio = 1;
@@ -52,6 +61,8 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
       companies: companies ?? FakeCompanyRepository(),
       drivers: driverRepository,
       maintenance: maintenance ?? FakeMaintenanceRepository(),
+      documents: documents ?? FakeDocumentRepository(),
+      files: files ?? FakeFileAccess(),
       assignments: assignments ??
           // Assignments change vehicles and drivers together, so the default one shares the fakes in use.
           FakeAssignmentRepository(
@@ -239,6 +250,50 @@ class _FlakyMaintenance extends FakeMaintenanceRepository {
     return super.historyOfVehicle(vehicleId, page: page);
   }
 }
+
+/// Uploads are refused, loading or downloading fails, or an upload waits for [gate], as switched.
+class _FlakyDocuments extends FakeDocumentRepository {
+  bool refuse = false;
+  bool failLoading = false;
+  bool failDownload = false;
+  Completer<void>? gate;
+
+  @override
+  Future<void> upload(int vehicleId, DocumentDraft document, PickedFile file) async {
+    if (refuse) {
+      uploads++;
+      throw const DataException('Only PDF, JPEG and PNG files are allowed');
+    }
+    await gate?.future;
+    return super.upload(vehicleId, document, file);
+  }
+
+  @override
+  Future<List<VehicleDocument>> listOfVehicle(int vehicleId) async {
+    if (failLoading) throw const DataException('Cannot reach the server.');
+    return super.listOfVehicle(vehicleId);
+  }
+
+  @override
+  Future<Uint8List> download(int vehicleId, int documentId) async {
+    if (failDownload) throw const DataException('Document not found');
+    return super.download(vehicleId, documentId);
+  }
+}
+
+final _pdf = Uint8List.fromList('%PDF-1.7 scan'.codeUnits);
+
+/// Opens the upload dialog, picks the type and (when [files] has one ready) the file.
+Future<void> _startUpload(WidgetTester tester, {String type = 'Insurance', bool chooseFile = true}) async {
+  await _press(tester, find.widgetWithText(FilledButton, 'Upload document'));
+  await tester.tap(find.byType(DropdownButtonFormField<DocumentType>));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(type).last);
+  await tester.pumpAndSettle();
+  if (chooseFile) await _press(tester, find.widgetWithText(OutlinedButton, 'Choose file'));
+}
+
+Finder _inDocuments(Finder finder) => find.descendant(of: find.byType(DocumentsSection), matching: finder);
 
 void main() {
   testWidgets('login validates, then valid credentials open the vehicle list', (tester) async {
@@ -1027,5 +1082,170 @@ void main() {
     await _press(tester, find.widgetWithText(TextButton, 'Try again'));
 
     expect(find.text('No maintenance recorded yet'), findsOneWidget);
+  });
+
+  // ---------------- Documents ----------------
+
+  testWidgets('uploading a document adds a row with its badge', (tester) async {
+    final documents = FakeDocumentRepository();
+    final files = FakeFileAccess()..next = PickedFile('insurance.pdf', _pdf);
+    await _pumpApp(tester, documents: documents, files: files, route: AppRoutes.vehicle(1));
+    expect(find.text('No documents uploaded yet'), findsOneWidget);
+
+    await _startUpload(tester);
+    expect(find.text('insurance.pdf (13 bytes)'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Document number (optional)'), 'INS-77');
+    await _press(tester, find.byTooltip('Choose expiry date'));
+    await _press(tester, find.text('OK')); // the picker opens a year ahead
+    await _press(tester, find.widgetWithText(FilledButton, 'Upload'));
+
+    expect(find.text('Upload a document'), findsNothing);
+    expect(find.text('Document uploaded'), findsOneWidget);
+    expect(_inDocuments(find.text('INS-77')), findsOneWidget);
+    expect(_inDocuments(find.text('insurance.pdf')), findsOneWidget);
+    expect(_inDocuments(find.text('Valid')), findsOneWidget);
+    expect(documents.documentsOf(1).single.type, DocumentType.insurance);
+  });
+
+  testWidgets('each document shows its state in words', (tester) async {
+    final documents = FakeDocumentRepository();
+    final today = DateUtils.dateOnly(DateTime.now());
+    Future<void> add(DocumentType type, DateTime? expiry) =>
+        documents.upload(1, DocumentDraft(type: type, expiryDate: expiry), PickedFile('a.pdf', _pdf));
+    await add(DocumentType.registration, today.add(const Duration(days: 200)));
+    await add(DocumentType.taxToken, today.add(const Duration(days: 10)));
+    await add(DocumentType.fitness, today.subtract(const Duration(days: 1)));
+    await add(DocumentType.insurance, today.subtract(const Duration(days: 40)));
+    await add(DocumentType.insurance, today.add(const Duration(days: 300))); // the renewal
+    await add(DocumentType.other, null);
+    await _pumpApp(tester, documents: documents, route: AppRoutes.vehicle(1));
+
+    expect(_inDocuments(find.text('Valid')), findsNWidgets(2));
+    expect(_inDocuments(find.text('Expiring soon')), findsOneWidget);
+    expect(_inDocuments(find.text('Expired')), findsOneWidget);
+    expect(_inDocuments(find.text('Replaced')), findsOneWidget);
+    expect(_inDocuments(find.text('No expiry date')), findsOneWidget);
+  });
+
+  testWidgets('a cancelled picker changes nothing, and a file is required', (tester) async {
+    final documents = FakeDocumentRepository();
+    await _pumpApp(tester, documents: documents, files: FakeFileAccess(), route: AppRoutes.vehicle(1));
+
+    await _startUpload(tester); // the picker returns nothing
+    expect(find.text('No file chosen'), findsOneWidget);
+    await _press(tester, find.widgetWithText(FilledButton, 'Upload'));
+
+    expect(find.text('Choose a file'), findsOneWidget);
+    expect(documents.uploads, 0);
+  });
+
+  testWidgets('a file that is too big or of the wrong type is refused before sending', (tester) async {
+    final documents = FakeDocumentRepository();
+    final files = FakeFileAccess()..next = PickedFile('big.pdf', Uint8List(5 * 1024 * 1024 + 1));
+    await _pumpApp(tester, documents: documents, files: files, route: AppRoutes.vehicle(1));
+
+    await _startUpload(tester);
+    expect(find.text('The file must be 5 MB or smaller'), findsOneWidget);
+    await _press(tester, find.widgetWithText(FilledButton, 'Upload'));
+    expect(documents.uploads, 0);
+
+    files.next = PickedFile('photo.heic', _pdf);
+    await _press(tester, find.widgetWithText(OutlinedButton, 'Choose file'));
+    expect(find.text('Only PDF, JPEG and PNG files are allowed'), findsOneWidget);
+    await _press(tester, find.widgetWithText(FilledButton, 'Upload'));
+    expect(documents.uploads, 0);
+
+    files.next = PickedFile('exactly.PDF', Uint8List(5 * 1024 * 1024));
+    await _press(tester, find.widgetWithText(OutlinedButton, 'Choose file'));
+    await _press(tester, find.widgetWithText(FilledButton, 'Upload'));
+    expect(documents.uploads, 1);
+  });
+
+  testWidgets('a refused upload keeps the dialog, the file and what was typed', (tester) async {
+    final documents = _FlakyDocuments()..refuse = true;
+    final files = FakeFileAccess()..next = PickedFile('scan.pdf', _pdf);
+    await _pumpApp(tester, documents: documents, files: files, route: AppRoutes.vehicle(1));
+
+    await _startUpload(tester);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Document number (optional)'), 'TT-9');
+    await _press(tester, find.widgetWithText(FilledButton, 'Upload'));
+
+    expect(find.text('Only PDF, JPEG and PNG files are allowed'), findsOneWidget);
+    expect(find.text('Upload a document'), findsOneWidget);
+    expect(find.text('scan.pdf (13 bytes)'), findsOneWidget);
+    expect(find.text('TT-9'), findsOneWidget);
+
+    documents.refuse = false;
+    await _press(tester, find.widgetWithText(FilledButton, 'Upload'));
+    expect(find.text('Upload a document'), findsNothing);
+    expect(documents.documentsOf(1).single.documentNumber, 'TT-9');
+  });
+
+  testWidgets('a second click while uploading does nothing', (tester) async {
+    final documents = _FlakyDocuments()..gate = Completer<void>();
+    final files = FakeFileAccess()..next = PickedFile('scan.pdf', _pdf);
+    await _pumpApp(tester, documents: documents, files: files, route: AppRoutes.vehicle(1));
+
+    await _startUpload(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Upload'));
+    await tester.pump();
+    expect(find.widgetWithText(FilledButton, 'Uploading…'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Uploading…'));
+    await tester.pump();
+
+    documents.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(documents.documentsOf(1), hasLength(1));
+  });
+
+  testWidgets('downloading saves the file under its name; a failure says why', (tester) async {
+    final documents = _FlakyDocuments();
+    await documents.upload(1, const DocumentDraft(type: DocumentType.fitness), PickedFile('বীমা.pdf', _pdf));
+    final files = FakeFileAccess();
+    await _pumpApp(tester, documents: documents, files: files, route: AppRoutes.vehicle(1));
+
+    await _press(tester, find.byTooltip('Download Fitness (বীমা.pdf)'));
+    expect(files.saved.single.$1, 'বীমা.pdf');
+    expect(files.saved.single.$2, _pdf);
+
+    documents.failDownload = true;
+    await _press(tester, find.byTooltip('Download Fitness (বীমা.pdf)'));
+    expect(find.text('Could not download the document. Document not found'), findsOneWidget);
+    expect(files.saved, hasLength(1));
+  });
+
+  testWidgets('deleting a document asks first', (tester) async {
+    final documents = FakeDocumentRepository();
+    await documents.upload(1, const DocumentDraft(type: DocumentType.insurance), PickedFile('scan.pdf', _pdf));
+    await _pumpApp(tester, documents: documents, route: AppRoutes.vehicle(1));
+
+    await _press(tester, find.byTooltip('Delete Insurance (scan.pdf)'));
+    await _press(tester, find.widgetWithText(TextButton, 'Cancel'));
+    expect(documents.documentsOf(1), hasLength(1));
+
+    await _press(tester, find.byTooltip('Delete Insurance (scan.pdf)'));
+    await _press(tester, find.widgetWithText(FilledButton, 'Delete document'));
+    expect(documents.documentsOf(1), isEmpty);
+    expect(find.text('No documents uploaded yet'), findsOneWidget);
+  });
+
+  testWidgets('documents that cannot load say why and can be retried', (tester) async {
+    final documents = _FlakyDocuments()..failLoading = true;
+    await _pumpApp(tester, documents: documents, route: AppRoutes.vehicle(1));
+    expect(find.textContaining('Could not load the documents. Cannot reach the server.'), findsOneWidget);
+
+    documents.failLoading = false;
+    await _press(tester, _inDocuments(find.widgetWithText(TextButton, 'Try again')));
+    expect(find.text('No documents uploaded yet'), findsOneWidget);
+  });
+
+  testWidgets('the documents card fits an 800 px window', (tester) async {
+    final documents = FakeDocumentRepository();
+    await documents.upload(1, DocumentDraft(type: DocumentType.routePermit, documentNumber: 'RP-${'9' * 40}',
+        issueDate: DateTime(2026, 1, 1), expiryDate: DateTime(2027, 1, 1)), PickedFile('${'long name ' * 9}.pdf', _pdf));
+    await _pumpApp(tester, documents: documents, route: AppRoutes.vehicle(1), size: const Size(800, 1000));
+    expect(tester.takeException(), isNull);
+    await _startUpload(tester, chooseFile: false);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'auth/auth_service.dart';
 import 'data/assignment_repository.dart';
 import 'data/company_repository.dart';
+import 'data/document_repository.dart';
 import 'data/driver_repository.dart';
+import 'data/file_access.dart';
 import 'data/maintenance_repository.dart';
 import 'data/vehicle_repository.dart';
 import 'models/driver.dart';
@@ -53,6 +55,8 @@ class VmsApp extends StatefulWidget {
     required this.drivers,
     required this.assignments,
     required this.maintenance,
+    required this.documents,
+    required this.files,
   });
 
   /// Injected by main() (or a test), then handed to the screens that need them.
@@ -62,6 +66,8 @@ class VmsApp extends StatefulWidget {
   final DriverRepository drivers;
   final AssignmentRepository assignments;
   final MaintenanceRepository maintenance;
+  final DocumentRepository documents;
+  final FileAccess files;
 
   @override
   State<VmsApp> createState() => _VmsAppState();
@@ -148,6 +154,8 @@ class _VmsAppState extends State<VmsApp> {
             drivers: drivers,
             assignments: widget.assignments,
             maintenance: widget.maintenance,
+            documents: widget.documents,
+            files: widget.files,
             id: id);
       case null:
         break;

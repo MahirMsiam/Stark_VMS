@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../app.dart';
 import '../data/assignment_repository.dart';
 import '../data/driver_repository.dart';
+import '../data/document_repository.dart';
+import '../data/file_access.dart';
 import '../data/maintenance_repository.dart';
 import '../data/vehicle_repository.dart';
 import '../models/vehicle.dart';
@@ -12,6 +14,7 @@ import '../widgets/assign_driver_dialog.dart';
 import '../widgets/assignment_history.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/detail_field.dart';
+import '../widgets/documents_section.dart';
 import '../widgets/maintenance_section.dart';
 import '../widgets/page_header.dart';
 import '../widgets/record_loader.dart';
@@ -19,8 +22,7 @@ import '../widgets/responsive_grid.dart';
 import '../widgets/vehicle_badges.dart';
 
 /// One vehicle's page (`/vehicles/{id}`): its details, its driver (assign, change, unassign) and the assignment
-/// history, and its maintenance, with Edit and Delete. Loads by id, so it works after a refresh. Documents get a section
-/// here too.
+/// history, its maintenance and its documents, with Edit and Delete. Loads by id, so it works after a refresh.
 class VehicleDetailScreen extends StatelessWidget {
   const VehicleDetailScreen({
     super.key,
@@ -28,6 +30,8 @@ class VehicleDetailScreen extends StatelessWidget {
     required this.drivers,
     required this.assignments,
     required this.maintenance,
+    required this.documents,
+    required this.files,
     required this.id,
   });
 
@@ -35,6 +39,8 @@ class VehicleDetailScreen extends StatelessWidget {
   final DriverRepository drivers;
   final AssignmentRepository assignments;
   final MaintenanceRepository maintenance;
+  final DocumentRepository documents;
+  final FileAccess files;
   final int id;
 
   @override
@@ -44,7 +50,13 @@ class VehicleDetailScreen extends StatelessWidget {
         backLabel: 'Back to vehicles',
         backRoute: AppRoutes.vehicles,
         builder: (vehicle) => _VehicleDetail(
-            vehicles: vehicles, drivers: drivers, assignments: assignments, maintenance: maintenance, vehicle: vehicle),
+            vehicles: vehicles,
+            drivers: drivers,
+            assignments: assignments,
+            maintenance: maintenance,
+            documents: documents,
+            files: files,
+            vehicle: vehicle),
       );
 }
 
@@ -54,6 +66,8 @@ class _VehicleDetail extends StatefulWidget {
     required this.drivers,
     required this.assignments,
     required this.maintenance,
+    required this.documents,
+    required this.files,
     required this.vehicle,
   });
 
@@ -61,6 +75,8 @@ class _VehicleDetail extends StatefulWidget {
   final DriverRepository drivers;
   final AssignmentRepository assignments;
   final MaintenanceRepository maintenance;
+  final DocumentRepository documents;
+  final FileAccess files;
   final Vehicle vehicle;
 
   @override
@@ -207,6 +223,8 @@ class _VehicleDetailState extends State<_VehicleDetail> {
           _driverCard(v),
           const SizedBox(height: AppSpacing.lg),
           MaintenanceSection(maintenance: widget.maintenance, vehicle: v, onSetToMaintenance: _setToMaintenance),
+          const SizedBox(height: AppSpacing.lg),
+          DocumentsSection(documents: widget.documents, files: widget.files, vehicle: v),
         ],
       ),
     );

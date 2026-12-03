@@ -55,3 +55,26 @@ class DocumentDraft {
   final DateTime? issueDate;
   final DateTime? expiryDate;
 }
+
+/// The largest file the server accepts: 5 MB (5 MiB).
+const maxDocumentBytes = 5 * 1024 * 1024;
+
+const _allowedExtensions = {'pdf', 'jpg', 'jpeg', 'png'};
+
+/// Null when a file with this [name] and [size] may be uploaded, otherwise why not. The same rules as the server,
+/// which also checks the file's contents, so this only saves sending a file that would be refused.
+String? documentFileProblem(String name, int size) {
+  final dot = name.lastIndexOf('.');
+  if (dot < 0 || !_allowedExtensions.contains(name.substring(dot + 1).toLowerCase())) {
+    return 'Only PDF, JPEG and PNG files are allowed';
+  }
+  if (size == 0) return 'The file is empty';
+  return size > maxDocumentBytes ? 'The file must be 5 MB or smaller' : null;
+}
+
+/// For people: "13 bytes", "240 KB", "4.8 MB".
+String formatFileSize(int bytes) {
+  if (bytes < 1024) return '$bytes bytes';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} KB';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+}

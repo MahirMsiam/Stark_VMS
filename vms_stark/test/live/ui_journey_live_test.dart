@@ -15,9 +15,12 @@ import 'package:vms_stark/data/api_client.dart';
 import 'package:vms_stark/data/api_assignment_repository.dart';
 import 'package:vms_stark/data/api_company_repository.dart';
 import 'package:vms_stark/data/api_driver_repository.dart';
+import 'package:vms_stark/data/api_document_repository.dart';
 import 'package:vms_stark/data/api_maintenance_repository.dart';
 import 'package:vms_stark/data/api_vehicle_repository.dart';
 import 'package:vms_stark/models/vehicle.dart';
+
+import '../support/fake_file_access.dart';
 
 const number = 'LIVE-UI-0001';
 
@@ -48,7 +51,9 @@ void main() {
         companies: ApiCompanyRepository(api),
         drivers: ApiDriverRepository(api),
         assignments: ApiAssignmentRepository(api),
-        maintenance: ApiMaintenanceRepository(api)));
+        maintenance: ApiMaintenanceRepository(api),
+        documents: ApiDocumentRepository(api),
+        files: FakeFileAccess())); // no file picker in flutter test; the browser journey covers real files
 
     // ---- Login (through the login screen)
     await tester.enterText(find.byType(TextFormField).at(0), env['VMS_LIVE_EMAIL']!);
