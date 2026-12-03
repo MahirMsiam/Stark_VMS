@@ -160,7 +160,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9001/api/vehicles
   | `DB_USERNAME` / `DB_PASSWORD` | the hosted database login |
   | `JWT_SECRET` | a **new** random value, 32+ characters |
   | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | the first production login (**new** password, 12+ characters) |
-  | `CORS_ALLOWED_ORIGINS` | the frontend URL only, e.g. `https://stark-vms-lpco.netlify.app` |
+  | `CORS_ALLOWED_ORIGINS` | the frontend URL only, e.g. `https://stark-vms.<your-subdomain>.workers.dev` |
   | `APP_TIME_ZONE` | optional: the business time zone for licence expiry, default `Asia/Dhaka` |
 
   Free instances sleep when idle: the first request after a pause can take about a minute.
@@ -181,12 +181,28 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9001/api/vehicles
 - **Releasing drivers (migrations V8-V9):** purely additive (a `drivers` table, a `driver_id` column on vehicles, a history table), so no existing data is rewritten. Still take a database backup first. The production database is **TiDB**, not MySQL: run the new backend against a TiDB branch of the cluster before merging (the new foreign keys and the unique key on `vehicles.driver_id` are the parts to watch), because the automated tests run on H2 and MySQL.
 - **Releasing maintenance (migration V10):** purely additive (one `maintenance_records` table). Back up first. Rolling back to the previous backend should work because nothing existing changes (not tested).
 
-**Frontend** (any static host, root directory `vms_stark`)
+**Frontend** (Cloudflare, static files only; any static host would work)
+
+The [CI](.github/workflows/ci.yml) job *Deploy frontend (Cloudflare)* builds `vms_stark/` and publishes it after a push to
+`main`, only when every other job passed. [`vms_stark/wrangler.jsonc`](vms_stark/wrangler.jsonc) names the site
+(`stark-vms`) and [`vms_stark/web/_headers`](vms_stark/web/_headers) sets its security headers.
+
+First-time setup, **before** the job first runs (otherwise it fails):
+1. Create a Cloudflare account and choose its `workers.dev` subdomain. The site will be `https://stark-vms.<subdomain>.workers.dev`.
+2. Create a custom API token with only **Workers Scripts: Edit** on that account.
+3. GitHub → Settings → Environments → `production`, deployment branches **`main` only**. Add the secrets
+   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and the variable `API_BASE_URL` (the backend's `https://` address).
+4. Add the site's address to `CORS_ALLOWED_ORIGINS` on Render.
+
+`API_BASE_URL` is compiled into the app and is public: never put secrets in a `--dart-define`.
+To roll back, choose an earlier version of the Worker in the Cloudflare dashboard (or `npx wrangler rollback`).
+If Render's Auto-Deploy is *After CI Checks Pass*, a failed frontend deploy also holds back the backend: re-run the job,
+or use Manual Deploy in Render.
+
+To build by hand:
 ```bash
-flutter build web --release --dart-define=API_BASE_URL=https://<your-backend-url>
+cd vms_stark && flutter build web --release --dart-define=API_BASE_URL=https://<your-backend-url>
 ```
-Publish the `build/web` folder. On Netlify this is automatic: [`netlify.toml`](netlify.toml) builds `vms_stark/`;
-set only `API_BASE_URL` in Netlify. The API URL is compiled into the app and is public — never put secrets in a `--dart-define`.
 
 ## Tests
 ```bash

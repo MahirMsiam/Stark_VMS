@@ -11,7 +11,7 @@ beyond that.
 | Users | 1–10 internal staff, at most ~5 signed in at once | Single admin today; internal fleet tool |
 | Requests | Peak ~5 requests/s (page loads + saves) | 5 users × a few clicks per second at most |
 | Data | ≤ 5,000 vehicles (~1 MB) and ≤ 1,000 drivers; the assignment history adds about two rows per driver change (a few thousand a year); maintenance perhaps 10 records per vehicle per year (≤ 50,000 a year). All grow slowly | Company fleet size (assumed) |
-| Hosting | Render free web service (512 MB, 1 instance, sleeps when idle) · Netlify static · hosted MySQL 8 | README → Deployment |
+| Hosting | Render free web service (512 MB, 1 instance, sleeps when idle) · Cloudflare static assets · hosted MySQL 8 | README → Deployment |
 
 If any of these is exceeded by 10×, revisit the targets and the "N/A" decisions below.
 
@@ -36,7 +36,7 @@ application SLO; the keep-alive job reduces it.
 
 | Capability | Decision | Why / trigger |
 |---|---|---|
-| HTTPS/TLS | Required ✅ | Render + Netlify terminate TLS; HSTS set |
+| HTTPS/TLS | Required ✅ | Render + Cloudflare terminate TLS; HSTS set |
 | Health / readiness probes | Required ✅ | `/actuator/health`, `/liveness`, `/readiness` |
 | Centralized error handling | Required ✅ | `GlobalExceptionHandler` (ProblemDetail) |
 | Request IDs + structured logs | Required ✅ | `X-Request-Id`, ECS JSON logs in the container |
@@ -46,7 +46,7 @@ application SLO; the keep-alive job reduces it.
 | Connection pooling | Required ✅ | HikariCP (Spring Boot default) |
 | Indexing | Required ✅ | Unique index on `vehicle_number` and `users.email`; indexes on `status`, `type` and (via its foreign key) `company` for the list filters and the per-status counts. Search is a "contains" match that no ordinary index serves: it scans, measured at ~15 ms for 5,000 rows. Drivers: unique `licence_number`, indexes on `status` and `licence_expiry`; `vehicles.driver_id` is unique (one vehicle per driver); history: `(vehicle_id, assigned_at)` and `(driver_id, assigned_at)` |
 | Docker | Required ✅ | Render runs the image; digest-pinned, non-root |
-| Automated deploy + CI gate | Required ✅ | Render/Netlify auto-deploy from `main`, gated on CI (README) |
+| Automated deploy + CI gate | Required ✅ | From `main`: Render auto-deploys the API (set it to *After CI Checks Pass*, README); a CI job publishes the frontend to Cloudflare after every other job passes |
 | Uptime monitoring | Required ✅ (basic) | Keep-alive workflow emails on failure. Optional: an external monitor with alerts |
 | Backups | Required ⚠️ | Provider backups; restore test outstanding (SECURITY.md R5) |
 | Staging environment | Optional | Add when more than one person deploys or real data is in production |
@@ -59,7 +59,7 @@ application SLO; the keep-alive job reduces it.
 | Caching | N/A | Data changes on every save and is small; caching would add invalidation bugs for no gain |
 | Load balancer / horizontal scaling | N/A | One instance meets the workload; the app is stateless enough to add it later (move R3 counters first) |
 | API gateway / reverse proxy | N/A | Render's edge already proxies and terminates TLS; one API, one client |
-| CDN / edge caching | N/A (provided) | Netlify already serves the frontend from its CDN |
+| CDN / edge caching | N/A (provided) | Cloudflare serves the frontend from its edge; no long caching, because `main.dart.js` keeps its name between releases |
 | Message queue / workers / webhooks / DLQ | N/A | No async work, no third-party callbacks |
 | Retries with backoff / circuit breaker | N/A | No outbound service calls. The frontend does not auto-retry saves (a retried POST could duplicate; the user retries) |
 | Idempotency keys | N/A | Duplicate creates are rejected by the unique vehicle number (409) |
@@ -67,7 +67,7 @@ application SLO; the keep-alive job reduces it.
 | Distributed cache | N/A | Nothing to share between instances (one instance) |
 | Microservices | N/A | One small domain |
 | Infrastructure as code | Optional | Hosting is set up in two dashboards; add a `render.yaml` if environments multiply |
-| API versioning | Optional | **Decision 2026-12-03:** the vehicle-list upgrade is a breaking change (array → page, new status values) shipped **without** `/api/v2`: there is exactly one client, built and deployed together with the API, and the status rename would break an old client even behind `/v2`. Cost: a few minutes of mismatch between the Netlify and Render deploys (see README → Deployment). Add `/api/v2` when a second client or a staggered release appears |
+| API versioning | Optional | **Decision 2026-12-03:** the vehicle-list upgrade is a breaking change (array → page, new status values) shipped **without** `/api/v2`: there is exactly one client, built and deployed together with the API, and the status rename would break an old client even behind `/v2`. Cost: a few minutes of mismatch between the frontend and Render deploys (see README → Deployment). Add `/api/v2` when a second client or a staggered release appears |
 
 ## Design patterns in use (and why)
 
