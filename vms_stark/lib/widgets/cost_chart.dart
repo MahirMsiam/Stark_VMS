@@ -46,7 +46,9 @@ class CostChart extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final label = '${_monthNames[m.month.month - 1]} ${m.month.year}: BDT ${formatMoney(m.total)}';
     final height = largest == 0 ? 0.0 : _plotHeight * m.total / largest;
+    // container: a Card merges its children's labels into one; each month is a stop of its own.
     return Semantics(
+      container: true,
       label: label,
       excludeSemantics: true,
       child: Tooltip(

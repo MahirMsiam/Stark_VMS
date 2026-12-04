@@ -1333,10 +1333,10 @@ void main() {
     addTearDown(semantics.dispose);
     await _pumpApp(tester, dashboard: busyDashboard());
     for (final title in ['Documents', 'Driving licences', 'Services', 'Recent activity']) {
-      expect(tester.getSemantics(find.text(title)), matchesSemantics(label: title, isHeader: true), reason: title);
+      expect(tester.getSemantics(find.text(title)), isSemantics(label: title, isHeader: true), reason: title);
     }
     expect(tester.getSemantics(find.text('Maintenance cost, last 6 months (BDT)')),
-        matchesSemantics(label: 'Maintenance cost, last 6 months (BDT)', isHeader: true));
+        isSemantics(label: 'Maintenance cost, last 6 months (BDT)', isHeader: true));
   });
 
   testWidgets('a due document opens its vehicle and a due licence opens its driver', (tester) async {
