@@ -87,6 +87,14 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // The brand panel carries the logo on wide screens; narrower ones get it here.
+            if (MediaQuery.sizeOf(context).width < 900) ...[
+              Center(
+                child: Image.asset('assets/logo.png',
+                    width: 64, height: 64, semanticLabel: 'Stark Group Vehicle Management'),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+            ],
             Semantics(
               header: true,
               child: Text('Sign in', style: text.headlineMedium),

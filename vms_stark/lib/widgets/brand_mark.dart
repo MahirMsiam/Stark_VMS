@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
 
-/// The Stark Group logo square, optionally with the name beside it.
+/// The Stark Group logo (also the favicon, see web/favicon.svg), optionally with the name beside it.
 /// Designed for dark (navy) backgrounds: the sidebar and the login panel.
 class BrandMark extends StatelessWidget {
   const BrandMark({super.key, this.showName = true});
@@ -12,18 +12,7 @@ class BrandMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final logo = Container(
-      width: 40,
-      height: 40,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppTheme.radius),
-      ),
-      // shortcut: letter placeholder, swap for the real logo asset when available.
-      child: Text('S',
-          style: text.titleLarge?.copyWith(color: AppTheme.navy, fontWeight: FontWeight.w800)),
-    );
+    final logo = Image.asset('assets/logo.png', width: 40, height: 40);
 
     return Semantics(
       label: 'Stark Group Vehicle Management',
