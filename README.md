@@ -28,7 +28,9 @@ Browser (Flutter Web) ──HTTPS/JSON + Bearer token──▶ Spring Boot API �
 - Register and edit vehicles: **Vehicle Number, Company, Type, Brand, Model, Status**.
 - Validation on both sides; server errors (e.g. duplicate number) are shown under the matching field.
 - Delete with confirmation; the UI changes only after the server confirms.
-- Responsive desktop/tablet layout, accessible labels.
+- Responsive phone/tablet/desktop layout, accessible labels.
+
+**Screens:** checked in a browser at 390, 600, 800 and 1400 px wide. Under 600 px the sidebar becomes a menu drawer; 600-1099 px shows an icon sidebar; 1100 px and up shows labels.
 
 ## Technologies
 
