@@ -30,7 +30,7 @@ class CostChart extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Semantics(header: true, child: Text('Maintenance cost, last 6 months (BDT)', style: text.titleMedium)),
+            Semantics(header: true, container: true, child: Text('Maintenance cost, last 6 months (BDT)', style: text.titleMedium)),
             const SizedBox(height: AppSpacing.md),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,

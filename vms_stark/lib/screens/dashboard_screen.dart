@@ -128,7 +128,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Semantics(header: true, child: Text('Recent activity', style: Theme.of(context).textTheme.titleMedium)),
+                Semantics(header: true, container: true, child: Text('Recent activity', style: Theme.of(context).textTheme.titleMedium)),
                 if (data.recentActivity.isEmpty)
                   Text('No activity recorded yet',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.slate))

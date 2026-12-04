@@ -38,7 +38,7 @@ class DueListCard<T> extends StatelessWidget {
             Row(children: [
               ExcludeSemantics(child: Icon(icon, size: 20, color: AppTheme.navyLight)),
               const SizedBox(width: AppSpacing.sm),
-              Expanded(child: Semantics(header: true, child: Text(title, style: text.titleMedium))),
+              Expanded(child: Semantics(header: true, container: true, child: Text(title, style: text.titleMedium))),
             ]),
             const SizedBox(height: AppSpacing.xs),
             if (list.total == 0)

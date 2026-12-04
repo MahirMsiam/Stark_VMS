@@ -71,7 +71,7 @@ class _ActivitySectionState extends State<ActivitySection> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Semantics(header: true, child: Text('Activity', style: text.titleMedium)),
+            Semantics(header: true, container: true, child: Text('Activity', style: text.titleMedium)),
             const SizedBox(height: AppSpacing.sm),
             if (_error != null)
               Row(children: [

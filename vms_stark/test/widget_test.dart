@@ -1328,6 +1328,17 @@ void main() {
     expect(find.text('admin@stark.local deleted a vehicle'), findsOneWidget);
   });
 
+  testWidgets('dashboard card titles are headings of their own, not the whole card', (tester) async {
+    final semantics = tester.ensureSemantics();
+    addTearDown(semantics.dispose);
+    await _pumpApp(tester, dashboard: busyDashboard());
+    for (final title in ['Documents', 'Driving licences', 'Services', 'Recent activity']) {
+      expect(tester.getSemantics(find.text(title)), matchesSemantics(label: title, isHeader: true), reason: title);
+    }
+    expect(tester.getSemantics(find.text('Maintenance cost, last 6 months (BDT)')),
+        matchesSemantics(label: 'Maintenance cost, last 6 months (BDT)', isHeader: true));
+  });
+
   testWidgets('a due document opens its vehicle and a due licence opens its driver', (tester) async {
     await _pumpApp(tester, dashboard: busyDashboard());
 
