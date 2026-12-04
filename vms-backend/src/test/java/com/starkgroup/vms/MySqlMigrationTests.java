@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
@@ -49,6 +50,9 @@ class MySqlMigrationTests {
 
 	@Autowired
 	DocumentService documents;
+
+	@Autowired
+	JdbcTemplate jdbc;
 
 	@Test
 	void simultaneousDuplicateCreatesYieldExactlyOneVehicle() throws Exception {
@@ -92,5 +96,22 @@ class MySqlMigrationTests {
 				new MockMultipartFile("file", "big.pdf", "application/pdf", content)).id();
 
 		assertThat(documents.download(vehicle, id).content()).isEqualTo(content);
+	}
+
+	/**
+	 * A download writes its audit event in the download's own transaction. A read-only transaction would refuse or drop
+	 * that insert on MySQL (H2 does not show it), so this runs on the real engine.
+	 */
+	@Test
+	void downloadStoresAnEventOnMySql() {
+		Long vehicle = service.create(new VehicleRequest("AUDIT-0001", "Stark Motors", VehicleType.TRUCK, "Tata",
+				"LPT 1613", VehicleStatus.ACTIVE, null)).id();
+		byte[] content = "%PDF-1.7 audit".getBytes();
+		Long id = documents.add(vehicle, new DocumentRequest(DocumentType.FITNESS, null, null, null),
+				new MockMultipartFile("file", "f.pdf", "application/pdf", content)).id();
+
+		assertThat(documents.download(vehicle, id).content()).isEqualTo(content);
+		assertThat(jdbc.queryForObject("select count(*) from audit_events where action = 'DOWNLOAD' and entity_id = ?",
+				Integer.class, id)).isEqualTo(1);
 	}
 }

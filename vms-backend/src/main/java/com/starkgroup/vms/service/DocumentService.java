@@ -88,16 +88,16 @@ public class DocumentService {
 				request.documentNumber(), request.issueDate(), request.expiryDate(), checked.fileName(),
 				checked.contentType(), checked.content().length, Instant.now(clock)));
 		files.save(new DocumentFile(saved.getId(), checked.content()));
-		audit.record("CREATE", "document", saved.getId());
+		audit.record("CREATE", "document", saved.getId(), vehicleId);
 		return DocumentResponse.from(saved,
 				saved.getExpiryDate() == null ? null : expiry.statusOf(saved.getExpiryDate()), false);
 	}
 
-	@Transactional(readOnly = true)
+	// Not read-only: the DOWNLOAD audit event is inserted in this transaction (a read-only one rejects or drops it).
 	public UploadedFile download(Long vehicleId, Long documentId) {
 		VehicleDocument document = getDocument(vehicleId, documentId);
 		DocumentFile file = files.findById(documentId).orElseThrow(() -> notFound(documentId));
-		audit.record("DOWNLOAD", "document", documentId);
+		audit.record("DOWNLOAD", "document", documentId, vehicleId);
 		return new UploadedFile(document.getFileName(), document.getContentType(), file.getContent());
 	}
 
@@ -105,7 +105,7 @@ public class DocumentService {
 		VehicleDocument document = getDocument(vehicleId, documentId);
 		files.deleteFile(documentId);
 		documents.delete(document);
-		audit.record("DELETE", "document", documentId);
+		audit.record("DELETE", "document", documentId, vehicleId);
 	}
 
 	// ---------- helpers ----------

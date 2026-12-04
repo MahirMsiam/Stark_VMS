@@ -85,7 +85,7 @@ public class VehicleService {
 		}
 		VehicleResponse saved = save(Vehicle.create(number, company, request.type(), request.brand(),
 				request.model(), request.status()));
-		audit.record("CREATE", "vehicle", saved.id());
+		audit.record("CREATE", "vehicle", saved.id(), saved.id());
 		return saved;
 	}
 
@@ -105,7 +105,7 @@ public class VehicleService {
 		}
 		vehicle.update(number, company, request.type(), request.brand(), request.model(), request.status());
 		VehicleResponse saved = save(vehicle);
-		audit.record("UPDATE", "vehicle", id);
+		audit.record("UPDATE", "vehicle", id, id);
 		return saved;
 	}
 
@@ -122,7 +122,7 @@ public class VehicleService {
 			throw hasHistory(vehicle, "document");
 		}
 		repository.delete(vehicle);
-		audit.record("DELETE", "vehicle", id);
+		audit.record("DELETE", "vehicle", id, id);
 	}
 
 	private static ConflictException hasHistory(Vehicle vehicle, String kind) {

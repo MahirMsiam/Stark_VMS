@@ -72,7 +72,7 @@ public class DriverService {
 		}
 		Driver driver = save(Driver.create(request.fullName(), request.phone(), request.licenceNumber(),
 				request.licenceExpiry(), request.status(), request.address()));
-		audit.record("CREATE", "driver", driver.getId());
+		audit.record("CREATE", "driver", driver.getId(), null);
 		return toResponse(driver, null, true); // a new driver has no vehicle yet
 	}
 
@@ -93,7 +93,7 @@ public class DriverService {
 		driver.update(request.fullName(), request.phone(), request.licenceNumber(), request.licenceExpiry(),
 				request.status(), request.address());
 		Driver saved = save(driver);
-		audit.record("UPDATE", "driver", id);
+		audit.record("UPDATE", "driver", id, null);
 		return toResponse(saved, currentVehicle, true);
 	}
 
@@ -105,7 +105,7 @@ public class DriverService {
 					driver.getFullName() + " has assignment history and cannot be deleted. Set them to Inactive instead.");
 		}
 		repository.delete(driver);
-		audit.record("DELETE", "driver", id);
+		audit.record("DELETE", "driver", id, null);
 	}
 
 	private DriverResponse toResponse(Driver driver, Vehicle currentVehicle, boolean personal) {
