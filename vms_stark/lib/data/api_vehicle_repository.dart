@@ -38,12 +38,7 @@ class ApiVehicleRepository implements VehicleRepository {
 
   @override
   Future<VehicleSummary> summary() async {
-    final json = await _api.get('$_path/summary') as Map<String, dynamic>;
-    final byStatus = json['byStatus'] as Map<String, dynamic>;
-    return VehicleSummary(
-      total: json['total'] as int,
-      byStatus: {for (final s in VehicleStatus.values) s: (byStatus[apiName(s)] ?? 0) as int},
-    );
+    return vehicleSummaryFromJson(await _api.get('$_path/summary') as Map<String, dynamic>);
   }
 
   @override
@@ -118,4 +113,13 @@ class ApiVehicleRepository implements VehicleRepository {
   static DriverRef? _driverFrom(Object? json) => json == null
       ? null
       : DriverRef(id: (json as Map<String, dynamic>)['id'] as int, fullName: json['fullName'] as String);
+}
+
+/// Shared with the dashboard, which sends the same summary.
+VehicleSummary vehicleSummaryFromJson(Map<String, dynamic> json) {
+  final byStatus = json['byStatus'] as Map<String, dynamic>;
+  return VehicleSummary(
+    total: json['total'] as int,
+    byStatus: {for (final s in VehicleStatus.values) s: (byStatus[apiName(s)] ?? 0) as int},
+  );
 }
