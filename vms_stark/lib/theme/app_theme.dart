@@ -10,6 +10,9 @@ class AppSpacing {
   static const xxl = 48.0;
 }
 
+/// Narrower than this is a phone: the sidebar becomes a drawer and rows stack.
+const phoneBreakpoint = 600.0;
+
 /// Stark Group colors and component styles, all in one place.
 class AppTheme {
   static const navy = Color(0xFF0F172A);

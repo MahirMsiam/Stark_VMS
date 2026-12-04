@@ -6,7 +6,6 @@
     "background_color": "#0F172A",
     "theme_color": "#0F172A",
     "description": "Stark Group Vehicle Management System: register and manage the vehicle fleet.",
-    "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
         {

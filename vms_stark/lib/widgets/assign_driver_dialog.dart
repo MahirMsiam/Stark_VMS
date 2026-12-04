@@ -79,6 +79,26 @@ class _DriverPickerState extends State<_DriverPicker> {
     return null;
   }
 
+  Widget _driverTile(Driver d) {
+    final reason = _reasonDisabled(d);
+    final detail = Text(reason ?? 'Licence expires ${formatDate(d.licenceExpiry)}');
+    final badge = d.licenceStatus == null ? null : LicenceBadge(status: d.licenceStatus!);
+    // On a phone a badge beside the name squeezes it into a thin column, so it goes underneath.
+    final isPhone = MediaQuery.sizeOf(context).width < phoneBreakpoint;
+    return ListTile(
+      enabled: reason == null,
+      title: Text(d.fullName),
+      subtitle: isPhone && badge != null
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [detail, const SizedBox(height: AppSpacing.xs), badge],
+            )
+          : detail,
+      trailing: isPhone ? null : badge,
+      onTap: reason == null ? () => Navigator.pop(context, d) : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final page = _page;
@@ -107,14 +127,7 @@ class _DriverPickerState extends State<_DriverPicker> {
                       ? const Center(child: Text('No active drivers match.'))
                       : ListView(
                           children: [
-                            for (final d in page.items)
-                              ListTile(
-                                enabled: _reasonDisabled(d) == null,
-                                title: Text(d.fullName),
-                                subtitle: Text(_reasonDisabled(d) ?? 'Licence expires ${formatDate(d.licenceExpiry)}'),
-                                trailing: d.licenceStatus == null ? null : LicenceBadge(status: d.licenceStatus!),
-                                onTap: _reasonDisabled(d) == null ? () => Navigator.pop(context, d) : null,
-                              ),
+                            for (final d in page.items) _driverTile(d),
                           ],
                         ),
         ),

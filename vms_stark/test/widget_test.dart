@@ -1398,6 +1398,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('on a phone the sidebar is a drawer that navigates', (tester) async {
+    await _pumpApp(tester, dashboard: busyDashboard(), size: const Size(390, 844));
+    expect(tester.takeException(), isNull);
+    expect(find.byType(NavigationRail), findsNothing);
+
+    await tester.tap(find.byTooltip('Open menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Drivers'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(PageHeader, 'Drivers'), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the main pages fit a phone without overflow', (tester) async {
+    for (final route in [AppRoutes.vehicles, AppRoutes.newVehicle, AppRoutes.vehicle(1), AppRoutes.driver(1)]) {
+      await _pumpApp(tester, route: route, size: const Size(390, 844));
+      expect(tester.takeException(), isNull, reason: route);
+    }
+  });
+
   // ---------- activity on the vehicle page ----------
 
   ActivityEvent vehicleEvent(int id, DateTime at, String action, String entity) => ActivityEvent(
