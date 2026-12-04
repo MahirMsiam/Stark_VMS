@@ -8,11 +8,14 @@ import 'package:vms_stark/app.dart';
 import 'package:vms_stark/auth/auth_service.dart';
 import 'package:vms_stark/data/assignment_repository.dart';
 import 'package:vms_stark/data/company_repository.dart';
+import 'package:vms_stark/data/dashboard_repository.dart';
 import 'package:vms_stark/data/document_repository.dart';
 import 'package:vms_stark/data/driver_repository.dart';
 import 'package:vms_stark/data/file_access.dart';
 import 'package:vms_stark/data/maintenance_repository.dart';
 import 'package:vms_stark/data/vehicle_repository.dart';
+import 'package:vms_stark/models/dashboard.dart';
+import 'package:vms_stark/models/driver.dart';
 import 'package:vms_stark/models/maintenance.dart';
 import 'package:vms_stark/models/vehicle.dart';
 import 'package:vms_stark/models/vehicle_document.dart';
@@ -20,11 +23,13 @@ import 'package:vms_stark/models/vehicle_query.dart';
 import 'package:vms_stark/widgets/licence_badge.dart';
 import 'package:vms_stark/widgets/service_due_badge.dart';
 import 'package:vms_stark/widgets/documents_section.dart';
+import 'package:vms_stark/widgets/page_header.dart';
 import 'package:vms_stark/widgets/stat_card.dart';
 
 import 'support/fake_auth_service.dart';
 import 'support/fake_assignment_repository.dart';
 import 'support/fake_company_repository.dart';
+import 'support/fake_dashboard_repository.dart';
 import 'support/fake_document_repository.dart';
 import 'support/fake_driver_repository.dart';
 import 'support/fake_file_access.dart';
@@ -44,6 +49,7 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
     MaintenanceRepository? maintenance,
     DocumentRepository? documents,
     FileAccess? files,
+    DashboardRepository? dashboard,
     AuthService? auth}) async {
   tester.view.physicalSize = size; // desktop-sized window by default
   tester.view.devicePixelRatio = 1;
@@ -63,6 +69,7 @@ Future<VehicleRepository> _pumpApp(WidgetTester tester,
       maintenance: maintenance ?? FakeMaintenanceRepository(),
       documents: documents ?? FakeDocumentRepository(),
       files: files ?? FakeFileAccess(),
+      dashboard: dashboard ?? FakeDashboardRepository(),
       assignments: assignments ??
           // Assignments change vehicles and drivers together, so the default one shares the fakes in use.
           FakeAssignmentRepository(
@@ -296,7 +303,7 @@ Future<void> _startUpload(WidgetTester tester, {String type = 'Insurance', bool 
 Finder _inDocuments(Finder finder) => find.descendant(of: find.byType(DocumentsSection), matching: finder);
 
 void main() {
-  testWidgets('login validates, then valid credentials open the vehicle list', (tester) async {
+  testWidgets('login validates, then valid credentials open the dashboard', (tester) async {
     await _pumpApp(tester, auth: FakeAuthService());
 
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
@@ -309,7 +316,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pumpAndSettle();
 
-    expect(find.text('DHAKA METRO-GA-11-2345'), findsOneWidget);
+    expect(find.widgetWithText(PageHeader, 'Dashboard'), findsOneWidget);
     expect(find.text(FakeAuthService.validEmail), findsOneWidget); // top bar shows the user
   });
 
@@ -1246,6 +1253,134 @@ void main() {
     await _pumpApp(tester, documents: documents, route: AppRoutes.vehicle(1), size: const Size(800, 1000));
     expect(tester.takeException(), isNull);
     await _startUpload(tester, chooseFile: false);
+    expect(tester.takeException(), isNull);
+  });
+
+  // ---------- dashboard ----------
+
+  FakeDashboardRepository busyDashboard() {
+    final now = DateTime.now();
+    final repo = FakeDashboardRepository();
+    repo.dashboard = Dashboard(
+      vehicles: VehicleSummary(
+          total: 10, byStatus: {VehicleStatus.active: 7, VehicleStatus.maintenance: 2, VehicleStatus.inactive: 1}),
+      documents: DueList(expired: 1, expiringSoon: 0, items: [
+        DocumentDue(
+            vehicleId: 3,
+            vehicleNumber: 'CHATTA METRO-GA-14-1022',
+            documentId: 11,
+            type: DocumentType.insurance,
+            expiryDate: DateTime(2026, 11, 30),
+            status: LicenceStatus.expired),
+      ]),
+      licences: DueList(expired: 25, expiringSoon: 0, items: [
+        for (var i = 0; i < 20; i++)
+          LicenceDue(
+              driverId: 1,
+              fullName: i == 0 ? 'Rahim Uddin' : 'Driver $i',
+              licenceExpiry: DateTime(2026, 11, 1),
+              status: LicenceStatus.expired),
+      ]),
+      services: const DueList(expired: 0, expiringSoon: 0, items: []),
+      costByMonth: [
+        for (var m = 7; m <= 12; m++) MonthCost(month: DateTime(2026, m), total: m == 12 ? 12500 : 0),
+      ],
+      recentActivity: [
+        ActivityEvent(
+            id: 2,
+            occurredAt: now,
+            action: 'DOWNLOAD',
+            entity: 'document',
+            entityId: 11,
+            vehicleId: 3,
+            vehicleNumber: 'CHATTA METRO-GA-14-1022'),
+        ActivityEvent(
+            id: 1,
+            occurredAt: now.subtract(const Duration(hours: 1)),
+            actor: 'admin@stark.local',
+            action: 'DELETE',
+            entity: 'vehicle',
+            entityId: 99,
+            vehicleId: 99),
+      ],
+    );
+    return repo;
+  }
+
+  testWidgets('the dashboard shows fleet counts, what is due, costs and recent activity', (tester) async {
+    final semantics = tester.ensureSemantics(); // the chart's bars are read by their labels
+    addTearDown(semantics.dispose);
+    await _pumpApp(tester, dashboard: busyDashboard());
+
+    expect(find.byType(StatCard), findsNWidgets(4));
+    expect(find.text('CHATTA METRO-GA-14-1022'), findsWidgets);
+    expect(find.text('1 expired'), findsOneWidget);
+    expect(find.text('Showing 20 of 25'), findsOneWidget);
+    expect(find.text('Nothing due in the next 30 days'), findsOneWidget); // services
+    // Six bars, each with its value as text, zero months included.
+    for (final month in ['July', 'August', 'September', 'October', 'November']) {
+      expect(find.bySemanticsLabel('$month 2026: BDT 0.00'), findsOneWidget, reason: month);
+    }
+    expect(find.bySemanticsLabel('December 2026: BDT 12,500.00'), findsOneWidget);
+    // A viewer's feed has no actor; a deleted vehicle is named as such.
+    expect(find.textContaining('Someone downloaded a document of CHATTA METRO-GA-14-1022'), findsOneWidget);
+    expect(find.text('admin@stark.local deleted a vehicle'), findsOneWidget);
+  });
+
+  testWidgets('a due document opens its vehicle and a due licence opens its driver', (tester) async {
+    await _pumpApp(tester, dashboard: busyDashboard());
+
+    await tester.tap(find.byTooltip('Open CHATTA METRO-GA-14-1022'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(OutlinedButton, 'Back to vehicles'), findsOneWidget);
+    expect(find.text('L200'), findsOneWidget); // vehicle 3's model, shown as a detail
+
+    await _pumpApp(tester, dashboard: busyDashboard());
+    await tester.tap(find.byTooltip('Open Rahim Uddin'));
+    await tester.pumpAndSettle();
+    expect(find.text('DK1001'), findsWidgets);
+  });
+
+  testWidgets('an event of a deleted vehicle has no link', (tester) async {
+    await _pumpApp(tester, dashboard: busyDashboard());
+    final deleted = find.text('admin@stark.local deleted a vehicle');
+    await tester.ensureVisible(deleted); // the feed sits below the fold
+    await tester.pumpAndSettle();
+    await tester.tap(deleted);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(PageHeader, 'Dashboard'), findsOneWidget);
+  });
+
+  testWidgets('a failed dashboard load explains and can be retried', (tester) async {
+    final repo = busyDashboard()..failure = const DataException('Server is down');
+    await _pumpApp(tester, dashboard: repo);
+    expect(find.textContaining('Server is down'), findsOneWidget);
+
+    repo.failure = null;
+    await tester.tap(find.widgetWithText(TextButton, 'Try again'));
+    await tester.pumpAndSettle();
+    expect(find.byType(StatCard), findsNWidgets(4));
+  });
+
+  testWidgets('the sidebar highlights the page you are on', (tester) async {
+    int selected() => tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex!;
+    await _pumpApp(tester);
+    expect(selected(), 0);
+    await _pumpApp(tester, route: AppRoutes.vehicles);
+    expect(selected(), 1);
+    await _pumpApp(tester, route: AppRoutes.newVehicle);
+    expect(selected(), 2);
+    await _pumpApp(tester, route: AppRoutes.drivers);
+    expect(selected(), 3);
+    await _pumpApp(tester, url: '/drivers/1');
+    expect(selected(), 3);
+    await tester.tap(find.text('Dashboard'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(PageHeader, 'Dashboard'), findsOneWidget);
+  });
+
+  testWidgets('the dashboard fits a tablet without overflow', (tester) async {
+    await _pumpApp(tester, dashboard: busyDashboard(), size: const Size(800, 1000));
     expect(tester.takeException(), isNull);
   });
 }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'auth/auth_service.dart';
 import 'data/assignment_repository.dart';
 import 'data/company_repository.dart';
+import 'data/dashboard_repository.dart';
 import 'data/document_repository.dart';
 import 'data/driver_repository.dart';
 import 'data/file_access.dart';
@@ -10,6 +11,7 @@ import 'data/maintenance_repository.dart';
 import 'data/vehicle_repository.dart';
 import 'models/driver.dart';
 import 'models/vehicle.dart';
+import 'screens/dashboard_screen.dart';
 import 'screens/driver_detail_screen.dart';
 import 'screens/driver_form_screen.dart';
 import 'screens/driver_list_screen.dart';
@@ -23,6 +25,7 @@ import 'widgets/record_loader.dart';
 /// All route names live here so screens never hard-code strings.
 class AppRoutes {
   static const login = '/';
+  static const dashboard = '/dashboard';
   static const vehicles = '/vehicles';
   static const newVehicle = '/vehicles/new';
   static const drivers = '/drivers';
@@ -57,6 +60,7 @@ class VmsApp extends StatefulWidget {
     required this.maintenance,
     required this.documents,
     required this.files,
+    required this.dashboard,
   });
 
   /// Injected by main() (or a test), then handed to the screens that need them.
@@ -68,6 +72,7 @@ class VmsApp extends StatefulWidget {
   final MaintenanceRepository maintenance;
   final DocumentRepository documents;
   final FileAccess files;
+  final DashboardRepository dashboard;
 
   @override
   State<VmsApp> createState() => _VmsAppState();
@@ -107,7 +112,7 @@ class _VmsAppState extends State<VmsApp> {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
         navigatorKey: _navigator,
-        initialRoute: _signedIn ? AppRoutes.vehicles : AppRoutes.login,
+        initialRoute: _signedIn ? AppRoutes.dashboard : AppRoutes.login,
         // Only the page asked for. Flutter's default would also stack every parent address ("/", "/vehicles")
         // underneath on a browser refresh, leaving the login or list page behind a vehicle page.
         onGenerateInitialRoutes: (name) => [_onGenerateRoute(RouteSettings(name: name))],
@@ -130,6 +135,8 @@ class _VmsAppState extends State<VmsApp> {
     final vehicles = widget.vehicles;
     final drivers = widget.drivers;
     switch (name) {
+      case AppRoutes.dashboard:
+        return DashboardScreen(dashboard: widget.dashboard);
       case AppRoutes.vehicles:
         return VehicleListScreen(vehicles: vehicles, companies: widget.companies);
       case AppRoutes.newVehicle:
@@ -167,7 +174,7 @@ class _VmsAppState extends State<VmsApp> {
           noun: 'driver',
           backLabel: 'Back to drivers',
           backRoute: AppRoutes.drivers,
-          selectedNav: 2,
+          selectedNav: 3,
           builder: (driver) => DriverFormScreen(drivers: drivers, driver: driver),
         );
       case (final id, false):

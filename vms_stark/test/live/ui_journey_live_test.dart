@@ -14,6 +14,7 @@ import 'package:vms_stark/auth/session_store.dart';
 import 'package:vms_stark/data/api_client.dart';
 import 'package:vms_stark/data/api_assignment_repository.dart';
 import 'package:vms_stark/data/api_company_repository.dart';
+import 'package:vms_stark/data/api_dashboard_repository.dart';
 import 'package:vms_stark/data/api_driver_repository.dart';
 import 'package:vms_stark/data/api_document_repository.dart';
 import 'package:vms_stark/data/api_maintenance_repository.dart';
@@ -53,12 +54,15 @@ void main() {
         assignments: ApiAssignmentRepository(api),
         maintenance: ApiMaintenanceRepository(api),
         documents: ApiDocumentRepository(api),
-        files: FakeFileAccess())); // no file picker in flutter test; the browser journey covers real files
+        files: FakeFileAccess(), // no file picker in flutter test; the browser journey covers real files
+        dashboard: ApiDashboardRepository(api)));
 
     // ---- Login (through the login screen)
     await tester.enterText(find.byType(TextFormField).at(0), env['VMS_LIVE_EMAIL']!);
     await tester.enterText(find.byType(TextFormField).at(1), env['VMS_LIVE_PASSWORD']!);
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await waitFor(tester, find.text('Recent activity')); // sign-in opens the dashboard
+    await tap(tester, find.text('Vehicles'));
     await waitFor(tester, find.text('Total vehicles')); // list loaded from the API
 
     switch (phase) {

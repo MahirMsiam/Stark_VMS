@@ -6,6 +6,7 @@ import 'auth/browser_session_store.dart';
 import 'data/api_assignment_repository.dart';
 import 'data/api_client.dart';
 import 'data/api_company_repository.dart';
+import 'data/api_dashboard_repository.dart';
 import 'data/api_document_repository.dart';
 import 'data/api_driver_repository.dart';
 import 'data/api_maintenance_repository.dart';
@@ -35,5 +36,6 @@ void main() {
     maintenance: ApiMaintenanceRepository(api),
     documents: ApiDocumentRepository(api),
     files: BrowserFileAccess(),
+    dashboard: ApiDashboardRepository(api),
   ));
 }

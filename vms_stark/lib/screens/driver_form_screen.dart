@@ -193,7 +193,7 @@ class _DriverFormScreenState extends State<DriverFormScreen> {
   @override
   Widget build(BuildContext context) {
     return AppShell(
-      selectedIndex: 2,
+      selectedIndex: 3,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 960),
         child: Column(

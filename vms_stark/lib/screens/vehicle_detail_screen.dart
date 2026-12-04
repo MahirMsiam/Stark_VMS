@@ -171,7 +171,7 @@ class _VehicleDetailState extends State<_VehicleDetail> {
   Widget build(BuildContext context) {
     final v = _vehicle;
     return AppShell(
-      selectedIndex: 0,
+      selectedIndex: 1,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
