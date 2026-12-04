@@ -1310,7 +1310,6 @@ void main() {
 
   testWidgets('the dashboard shows fleet counts, what is due, costs and recent activity', (tester) async {
     final semantics = tester.ensureSemantics(); // the chart's bars are read by their labels
-    addTearDown(semantics.dispose);
     await _pumpApp(tester, dashboard: busyDashboard());
 
     expect(find.byType(StatCard), findsNWidgets(4));
@@ -1326,27 +1325,30 @@ void main() {
     // A viewer's feed has no actor; a deleted vehicle is named as such.
     expect(find.textContaining('Someone downloaded a document of CHATTA METRO-GA-14-1022'), findsOneWidget);
     expect(find.text('admin@stark.local deleted a vehicle'), findsOneWidget);
+    semantics.dispose(); // in the body: the end-of-test check runs before tear-downs
   });
 
   testWidgets('dashboard card titles are headings of their own, not the whole card', (tester) async {
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     await _pumpApp(tester, dashboard: busyDashboard());
     for (final title in ['Documents', 'Driving licences', 'Services', 'Recent activity']) {
       expect(tester.getSemantics(find.text(title)), isSemantics(label: title, isHeader: true), reason: title);
     }
     expect(tester.getSemantics(find.text('Maintenance cost, last 6 months (BDT)')),
         isSemantics(label: 'Maintenance cost, last 6 months (BDT)', isHeader: true));
+    semantics.dispose();
   });
 
-  testWidgets('a due document opens its vehicle and a due licence opens its driver', (tester) async {
+  testWidgets('a due document opens its vehicle', (tester) async {
     await _pumpApp(tester, dashboard: busyDashboard());
 
     await tester.tap(find.byTooltip('Open CHATTA METRO-GA-14-1022'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(OutlinedButton, 'Back to vehicles'), findsOneWidget);
     expect(find.text('L200'), findsOneWidget); // vehicle 3's model, shown as a detail
+  });
 
+  testWidgets('a due licence opens its driver', (tester) async {
     await _pumpApp(tester, dashboard: busyDashboard());
     await tester.tap(find.byTooltip('Open Rahim Uddin'));
     await tester.pumpAndSettle();
@@ -1384,7 +1386,7 @@ void main() {
     expect(selected(), 2);
     await _pumpApp(tester, route: AppRoutes.drivers);
     expect(selected(), 3);
-    await _pumpApp(tester, url: '/drivers/1');
+    await _pumpApp(tester, route: AppRoutes.driver(1));
     expect(selected(), 3);
     await tester.tap(find.text('Dashboard'));
     await tester.pumpAndSettle();
