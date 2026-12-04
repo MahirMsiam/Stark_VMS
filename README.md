@@ -17,6 +17,8 @@ Browser (Flutter Web) ──HTTPS/JSON + Bearer token──▶ Spring Boot API �
 
 ## Features
 - Sign in with email and password; every vehicle operation requires a valid session.
+- Dashboard after sign-in: vehicle counts by status; documents, driving licences and services that are expired or due within 30 days (each opens its vehicle or driver); maintenance cost of the last 6 months; the latest changes.
+- A stored audit trail: every change and every document download is recorded with who, what and when (ids only), shown on the dashboard and in each vehicle's Activity card. Only admins see who made a change.
 - Vehicle list searched, filtered (status, type, company), sorted and paged on the server, with fleet summary cards and loading / empty / error states.
 - Drivers: register and edit drivers with licence expiry tracking (valid / expiring soon / expired, judged in Bangladesh time), search, filters and paging. Phone, licence number and address are hidden from viewers.
 - Assign, change and unassign a vehicle's driver from the vehicle page, with the full assignment history on both the vehicle and the driver; one driver drives one vehicle at a time.
@@ -111,6 +113,7 @@ bodies and error cases: **[`vms-backend/API.md`](vms-backend/API.md)**.
 | `PUT` `DELETE` | `/api/vehicles/{id}/driver` | Bearer, ADMIN | assign, change or remove a vehicle's driver | `400`, `401`, `403`, `404`, `409` |
 | `GET` | `/api/vehicles/{id}/assignments`, `/api/drivers/{id}/assignments` | Bearer | one page of assignment history | `400`, `401`, `404` |
 | `GET` `POST` `PUT` `DELETE` | `/api/vehicles/{id}/maintenance`, `/{recordId}` | Bearer (writes: ADMIN) | maintenance history with totals; add, edit, remove records | `400`, `401`, `403`, `404`, `409` |
+| `GET` | `/api/dashboard`, `/api/vehicles/{id}/activity` | Bearer | the dashboard; one page of a vehicle's activity (actor shown to admins only) | `400`, `401`, `404` |
 | `GET` `POST` `DELETE` | `/api/vehicles/{id}/documents`, `/{documentId}`, `/{documentId}/file` | Bearer (writes: ADMIN) | list documents with expiry state; upload (multipart); download; delete | `400`, `401`, `403`, `404`, `409`, `413`, `429` |
 | `GET` | `/api/vehicles/{id}` | Bearer | `200` vehicle | `401`, `404` |
 | `POST` | `/api/vehicles` | Bearer, ADMIN | `201` vehicle + `Location` header | `400`, `401`, `403`, `409` |
@@ -191,6 +194,9 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9001/api/vehicles
   A file is at most 5 MB because TiDB limits one row to 6 MiB by default. Before merging, start the new backend against a
   TiDB branch, upload a file of exactly 5 MB, download it and compare; after deploying, watch the storage use in the TiDB
   console (uploads stop at `DOCUMENTS_MAX_TOTAL`, default 1 GB).
+- **Releasing the dashboard (migration V12):** purely additive (one `audit_events` table, no foreign keys). Back up first
+  (with `--hex-blob`). The activity starts empty at deploy: older changes exist only in Render's logs. After deploying,
+  open the dashboard and make one change; it should appear under Recent activity.
 
 **Frontend** (Cloudflare, static files only; any static host would work)
 
@@ -232,7 +238,7 @@ vms-backend/src/main/java/com/starkgroup/vms/
   exception/    global error handling (ProblemDetail)
   config/       security, CORS, first admin account
 vms_stark/lib/
-  screens/      login, vehicle list/detail/form, driver list/detail/form
+  screens/      login, dashboard, vehicle list/detail/form, driver list/detail/form
   widgets/      reusable UI (app shell, badges, banners, dialogs)
   data/         Vehicle, Company, Driver and Assignment repositories + API implementations, ApiClient (the only HTTP code)
   auth/         AuthService, session handling
