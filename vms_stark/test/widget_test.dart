@@ -22,6 +22,7 @@ import 'package:vms_stark/models/vehicle_document.dart';
 import 'package:vms_stark/models/vehicle_query.dart';
 import 'package:vms_stark/widgets/licence_badge.dart';
 import 'package:vms_stark/widgets/service_due_badge.dart';
+import 'package:vms_stark/widgets/activity_section.dart';
 import 'package:vms_stark/widgets/documents_section.dart';
 import 'package:vms_stark/widgets/page_header.dart';
 import 'package:vms_stark/widgets/stat_card.dart';
@@ -1382,5 +1383,56 @@ void main() {
   testWidgets('the dashboard fits a tablet without overflow', (tester) async {
     await _pumpApp(tester, dashboard: busyDashboard(), size: const Size(800, 1000));
     expect(tester.takeException(), isNull);
+  });
+
+  // ---------- activity on the vehicle page ----------
+
+  ActivityEvent vehicleEvent(int id, DateTime at, String action, String entity) => ActivityEvent(
+      id: id,
+      occurredAt: at,
+      actor: 'admin@stark.local',
+      action: action,
+      entity: entity,
+      entityId: id,
+      vehicleId: 1,
+      vehicleNumber: 'DHAKA METRO-GA-11-2345');
+
+  Finder inActivity(Finder finder) => find.descendant(of: find.byType(ActivitySection), matching: finder);
+
+  testWidgets('a vehicle page lists its activity newest first, 20 at a time', (tester) async {
+    final dashboard = FakeDashboardRepository();
+    final start = DateTime(2026, 11, 1, 9);
+    dashboard.activity[1] = [
+      for (var i = 1; i <= 21; i++) vehicleEvent(i, start.add(Duration(minutes: i)), 'UPDATE', 'vehicle'),
+    ];
+    dashboard.activity[1]!.first = vehicleEvent(1, start, 'CREATE', 'vehicle');
+    await _pumpApp(tester, dashboard: dashboard, route: AppRoutes.vehicle(1));
+
+    expect(inActivity(find.text('admin@stark.local updated vehicle DHAKA METRO-GA-11-2345')), findsNWidgets(20));
+    expect(inActivity(find.text('admin@stark.local registered vehicle DHAKA METRO-GA-11-2345')), findsNothing);
+    await tester.ensureVisible(inActivity(find.byTooltip('Next page')));
+    await tester.pumpAndSettle();
+    await tester.tap(inActivity(find.byTooltip('Next page')));
+    await tester.pumpAndSettle();
+    expect(inActivity(find.text('admin@stark.local registered vehicle DHAKA METRO-GA-11-2345')), findsOneWidget);
+  });
+
+  testWidgets('a vehicle with no stored activity says so', (tester) async {
+    await _pumpApp(tester, route: AppRoutes.vehicle(1));
+    expect(inActivity(find.text('No activity recorded yet')), findsOneWidget);
+  });
+
+  testWidgets('uploading a document reloads the activity', (tester) async {
+    final dashboard = FakeDashboardRepository();
+    dashboard.activity[1] = [vehicleEvent(1, DateTime(2026, 11, 1), 'CREATE', 'vehicle')];
+    final files = FakeFileAccess()..next = PickedFile('insurance.pdf', _pdf);
+    await _pumpApp(tester, dashboard: dashboard, files: files, route: AppRoutes.vehicle(1));
+    expect(inActivity(find.textContaining('uploaded a document')), findsNothing);
+
+    dashboard.activity[1]!.add(vehicleEvent(2, DateTime(2026, 11, 2), 'CREATE', 'document')); // what the server records
+    await _startUpload(tester);
+    await _press(tester, find.widgetWithText(FilledButton, 'Upload'));
+
+    expect(inActivity(find.text('admin@stark.local uploaded a document for DHAKA METRO-GA-11-2345')), findsOneWidget);
   });
 }

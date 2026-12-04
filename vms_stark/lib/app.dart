@@ -163,6 +163,7 @@ class _VmsAppState extends State<VmsApp> {
             maintenance: widget.maintenance,
             documents: widget.documents,
             files: widget.files,
+            dashboard: widget.dashboard,
             id: id);
       case null:
         break;
