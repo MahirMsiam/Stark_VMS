@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../data/assignment_repository.dart';
+import '../data/dashboard_repository.dart';
 import '../data/driver_repository.dart';
 import '../data/document_repository.dart';
 import '../data/file_access.dart';
@@ -11,6 +12,7 @@ import '../models/vehicle.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/assign_driver_dialog.dart';
+import '../widgets/activity_section.dart';
 import '../widgets/assignment_history.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/detail_field.dart';
@@ -32,6 +34,7 @@ class VehicleDetailScreen extends StatelessWidget {
     required this.maintenance,
     required this.documents,
     required this.files,
+    required this.dashboard,
     required this.id,
   });
 
@@ -41,6 +44,7 @@ class VehicleDetailScreen extends StatelessWidget {
   final MaintenanceRepository maintenance;
   final DocumentRepository documents;
   final FileAccess files;
+  final DashboardRepository dashboard;
   final int id;
 
   @override
@@ -56,6 +60,7 @@ class VehicleDetailScreen extends StatelessWidget {
             maintenance: maintenance,
             documents: documents,
             files: files,
+            dashboard: dashboard,
             vehicle: vehicle),
       );
 }
@@ -68,6 +73,7 @@ class _VehicleDetail extends StatefulWidget {
     required this.maintenance,
     required this.documents,
     required this.files,
+    required this.dashboard,
     required this.vehicle,
   });
 
@@ -77,6 +83,7 @@ class _VehicleDetail extends StatefulWidget {
   final MaintenanceRepository maintenance;
   final DocumentRepository documents;
   final FileAccess files;
+  final DashboardRepository dashboard;
   final Vehicle vehicle;
 
   @override
@@ -89,6 +96,7 @@ class _VehicleDetailState extends State<_VehicleDetail> {
   bool _deleting = false;
   bool _busy = false; // an assign or unassign request is in flight
   int _historyVersion = 0; // bumped after every change so the history reloads
+  int _activityVersion = 0; // bumped after any change made on this page, so the activity reloads
 
   void _backToList() => Navigator.pushReplacementNamed(context, AppRoutes.vehicles);
 
@@ -158,6 +166,7 @@ class _VehicleDetailState extends State<_VehicleDetail> {
       setState(() {
         _vehicle = updated;
         _historyVersion++;
+        _activityVersion++;
       });
       messenger.showSnackBar(SnackBar(content: Text(done)));
     } catch (e) {
@@ -167,11 +176,15 @@ class _VehicleDetailState extends State<_VehicleDetail> {
     }
   }
 
+  void _activityChanged() {
+    if (mounted) setState(() => _activityVersion++);
+  }
+
   @override
   Widget build(BuildContext context) {
     final v = _vehicle;
     return AppShell(
-      selectedIndex: 0,
+      selectedIndex: 1,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -222,9 +235,15 @@ class _VehicleDetailState extends State<_VehicleDetail> {
           const SizedBox(height: AppSpacing.lg),
           _driverCard(v),
           const SizedBox(height: AppSpacing.lg),
-          MaintenanceSection(maintenance: widget.maintenance, vehicle: v, onSetToMaintenance: _setToMaintenance),
+          MaintenanceSection(
+              maintenance: widget.maintenance,
+              vehicle: v,
+              onSetToMaintenance: _setToMaintenance,
+              onChanged: _activityChanged),
           const SizedBox(height: AppSpacing.lg),
-          DocumentsSection(documents: widget.documents, files: widget.files, vehicle: v),
+          DocumentsSection(documents: widget.documents, files: widget.files, vehicle: v, onChanged: _activityChanged),
+          const SizedBox(height: AppSpacing.lg),
+          ActivitySection(dashboard: widget.dashboard, vehicleId: v.id!, version: _activityVersion),
         ],
       ),
     );

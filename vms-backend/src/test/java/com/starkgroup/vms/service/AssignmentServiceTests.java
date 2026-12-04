@@ -35,7 +35,7 @@ class AssignmentServiceTests {
 	private final VehicleAssignmentRepository assignments = mock(VehicleAssignmentRepository.class);
 	private final Clock clock = Clock.fixed(Instant.parse("2026-12-03T06:00:00Z"), ZoneId.of("Asia/Dhaka"));
 	private final AssignmentService service = new AssignmentService(vehicles, drivers, assignments, new ExpiryRules(clock, 30),
-			clock, new AuditLog());
+			clock, mock(AuditLog.class));
 
 	/** A request that passes every rule and reaches the database write. */
 	private void readyToWrite() {

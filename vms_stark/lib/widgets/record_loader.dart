@@ -15,7 +15,7 @@ class RecordLoader<T> extends StatefulWidget {
     required this.backLabel,
     required this.backRoute,
     required this.builder,
-    this.selectedNav = 0,
+    this.selectedNav = 1, // Vehicles
   });
 
   final Future<T> Function() load;

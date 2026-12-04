@@ -193,7 +193,7 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
   @override
   Widget build(BuildContext context) {
     return AppShell(
-      selectedIndex: _isEdit ? null : 1,
+      selectedIndex: _isEdit ? null : 2,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 960),
         child: Column(

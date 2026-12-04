@@ -42,7 +42,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       await widget.auth.signIn(_email.text.trim(), _password.text);
-      if (mounted) Navigator.pushReplacementNamed(context, AppRoutes.vehicles);
+      if (mounted) Navigator.pushReplacementNamed(context, AppRoutes.dashboard);
     } on InvalidCredentialsException catch (e) {
       _password.clear();
       setState(() => _error = e.message);

@@ -30,7 +30,7 @@ class DriverDetailScreen extends StatelessWidget {
         noun: 'driver',
         backLabel: 'Back to drivers',
         backRoute: AppRoutes.drivers,
-        selectedNav: 2,
+        selectedNav: 3,
         builder: (driver) => _DriverDetail(drivers: drivers, assignments: assignments, driver: driver),
       );
 }
@@ -79,7 +79,7 @@ class _DriverDetailState extends State<_DriverDetail> {
     final vehicle = d.currentVehicle;
     final text = Theme.of(context).textTheme;
     return AppShell(
-      selectedIndex: 2,
+      selectedIndex: 3,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

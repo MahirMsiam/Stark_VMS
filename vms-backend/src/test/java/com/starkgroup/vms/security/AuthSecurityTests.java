@@ -121,6 +121,12 @@ class AuthSecurityTests {
 	}
 
 	@Test
+	void dashboardAndActivityRequireAToken() throws Exception {
+		mvc.perform(get("/api/dashboard")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/vehicles/1/activity")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
 	void companyListAndSummaryRequireAToken() throws Exception {
 		mvc.perform(get("/api/companies")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/api/vehicles/summary")).andExpect(status().isUnauthorized());

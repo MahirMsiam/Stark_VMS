@@ -14,7 +14,6 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/page_header.dart';
 import '../widgets/pager_bar.dart';
-import '../widgets/responsive_grid.dart';
 import '../widgets/stat_card.dart';
 import '../widgets/vehicle_badges.dart';
 
@@ -176,7 +175,7 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
   Widget build(BuildContext context) {
     final summary = _summary;
     return AppShell(
-      selectedIndex: 0,
+      selectedIndex: 1,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -186,7 +185,7 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
             action: _registerButton(),
           ),
           if (summary != null) ...[
-            _buildStatCards(summary),
+            FleetStatCards(summary: summary),
             const SizedBox(height: AppSpacing.lg),
           ],
           Card(
@@ -205,24 +204,6 @@ class _VehicleListScreenState extends State<VehicleListScreen> {
       ),
     );
   }
-
-  Widget _buildStatCards(VehicleSummary summary) => ResponsiveGrid(
-        minItemWidth: 220,
-        children: [
-          StatCard(label: 'Total vehicles', value: summary.total, icon: Icons.garage_outlined, color: AppTheme.navy),
-          for (final s in VehicleStatus.values)
-            StatCard(
-              label: s.label,
-              value: summary.count(s),
-              icon: switch (s) {
-                VehicleStatus.active => Icons.check_circle_outline,
-                VehicleStatus.maintenance => Icons.build_outlined,
-                VehicleStatus.inactive => Icons.block_outlined,
-              },
-              color: StatusBadge.colorsFor(s).$2,
-            ),
-        ],
-      );
 
   Widget _buildBody() {
     final page = _page;

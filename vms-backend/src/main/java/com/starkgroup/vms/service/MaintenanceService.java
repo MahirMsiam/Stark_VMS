@@ -60,7 +60,7 @@ public class MaintenanceService {
 		checkDates(request);
 		MaintenanceRecord saved = repository.saveAndFlush(MaintenanceRecord.create(vehicle, request.serviceDate(),
 				request.type(), request.cost(), request.vendor(), request.notes(), request.nextServiceDue()));
-		audit.record("CREATE", "maintenance", saved.getId());
+		audit.record("CREATE", "maintenance", saved.getId(), vehicleId);
 		return MaintenanceResponse.from(saved);
 	}
 
@@ -78,13 +78,13 @@ public class MaintenanceService {
 		} catch (ObjectOptimisticLockingFailureException ex) {
 			throw stale(recordId);
 		}
-		audit.record("UPDATE", "maintenance", recordId);
+		audit.record("UPDATE", "maintenance", recordId, vehicleId);
 		return MaintenanceResponse.from(record);
 	}
 
 	public void delete(Long vehicleId, Long recordId) {
 		repository.delete(getRecord(vehicleId, recordId));
-		audit.record("DELETE", "maintenance", recordId);
+		audit.record("DELETE", "maintenance", recordId, vehicleId);
 	}
 
 	// ---------- helpers ----------

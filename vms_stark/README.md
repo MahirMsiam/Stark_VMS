@@ -27,7 +27,7 @@ The backend must allow the app's origin in `CORS_ALLOWED_ORIGINS` (any `localhos
 | `auth/` | `AuthService` (abstraction), `ApiAuthService` (login API), `Session`, `SessionStore` (browser `sessionStorage` / memory). |
 | `data/` | `VehicleRepository` (abstraction the screens use), `ApiVehicleRepository` (JSON mapping), `ApiClient` (the only HTTP code), `DataException` (user-safe errors). |
 | `models/` | `Vehicle`, `VehicleType`, `VehicleStatus`. |
-| `screens/` | Login, vehicle list, register/edit form. No HTTP code. |
+| `screens/` | Login, dashboard (the page after sign-in), vehicle and driver lists, pages and forms. No HTTP code. |
 | `widgets/`, `theme/` | Reusable UI pieces and the Stark Group theme. |
 
 ## Tests

@@ -298,6 +298,52 @@ Limits: 100 documents per vehicle (`409 TOO_MANY_DOCUMENTS`), 1 GB of files in t
 attempts per user per 10 minutes, refused files included (`429 TOO_MANY_UPLOADS` with `Retry-After`). Settings:
 `DOCUMENTS_MAX_PER_VEHICLE`, `DOCUMENTS_MAX_TOTAL`, `UPLOAD_MAX_ATTEMPTS`, `UPLOAD_WINDOW`.
 
+## Dashboard
+
+`GET /api/dashboard` (any signed-in user): the fleet at a glance, in one response.
+
+```json
+{
+  "vehicles": {"total": 10, "byStatus": {"ACTIVE": 7, "MAINTENANCE": 2, "INACTIVE": 1}},
+  "documents": {"expired": 1, "expiringSoon": 4, "items": [
+    {"vehicleId": 3, "vehicleNumber": "DHA-1", "documentId": 11, "type": "INSURANCE", "expiryDate": "2026-11-30", "status": "EXPIRED"}]},
+  "licences": {"expired": 0, "expiringSoon": 1, "items": [
+    {"driverId": 6, "fullName": "Rahim Uddin", "licenceExpiry": "2026-12-20", "status": "EXPIRING_SOON"}]},
+  "services": {"expired": 2, "expiringSoon": 0, "items": [
+    {"vehicleId": 3, "vehicleNumber": "DHA-1", "recordId": 8, "type": "OIL_CHANGE", "dueDate": "2026-11-01", "status": "EXPIRED"}]},
+  "costByMonth": [{"month": "2026-07", "total": 0.00}, "... six in all, oldest first ...", {"month": "2026-12", "total": 12500.00}],
+  "recentActivity": ["... up to 15 activity events, newest first (see below) ..."]
+}
+```
+
+- `vehicles` is the same object as `GET /api/vehicles/summary`.
+- `documents`, `licences`, `services`: `expired` counts what is already past, `expiringSoon` what falls due from today
+  to 30 days ahead (in `APP_TIME_ZONE`). `items` are the 20 most urgent (earliest date first, then id); the counts cover
+  everything. Replaced documents (a renewal exists) are not counted; for services only the newest record of each type
+  counts, as on the vehicle page. Documents and services of `INACTIVE` vehicles and licences of `INACTIVE` drivers are
+  left out. A licence item carries the name and date only (never the licence number or phone).
+- `costByMonth`: maintenance spend by service date for the last 6 calendar months including this one, BDT, every
+  vehicle; months without records are `0.00`.
+
+## Activity
+
+Every data change and every document download is stored as an audit event, in the same transaction as the change: a
+refused or failed change leaves none. Events are never changed or deleted through the API, and only ids are stored (no
+record contents, file names or document numbers). There is no history from before this feature.
+
+```json
+{"id": 41, "occurredAt": "2026-12-04T06:05:00.123456Z", "actor": "admin@example.com", "action": "UPDATE",
+ "entity": "vehicle", "entityId": 3, "vehicleId": 3, "vehicleNumber": "DHA-1"}
+```
+
+- `action`: `CREATE`, `UPDATE`, `DELETE`, `ASSIGN`, `UNASSIGN`, `DOWNLOAD`. `entity`: `vehicle`, `driver`,
+  `maintenance`, `document`.
+- `actor` (the email of who did it) is sent to **admins only**; for viewers the field is left out.
+- `vehicleId` is absent for driver events; `vehicleNumber` is absent when the vehicle has since been deleted.
+
+`GET /api/vehicles/{id}/activity?page=0&size=20` (any signed-in user): one vehicle's events, newest first (by time, then
+id), paged like the history lists (`size` 1-100). `404` for an unknown vehicle. `PUT`/`DELETE` there: `405`.
+
 ## Errors
 
 Every error uses the same JSON shape (RFC 9457 ProblemDetail):
@@ -380,6 +426,10 @@ curl -H "$AUTH" -X POST http://localhost:9001/api/vehicles/2/maintenance -H "Con
   -d '{"serviceDate":"2026-11-02","type":"OIL_CHANGE","cost":1234.56,"vendor":"Dhaka Motors","nextServiceDue":"2027-02-02"}'
 curl -H "$AUTH" http://localhost:9001/api/vehicles/2/maintenance
 
+# Dashboard and the activity of vehicle 2
+curl -H "$AUTH" http://localhost:9001/api/dashboard
+curl -H "$AUTH" "http://localhost:9001/api/vehicles/2/activity?page=0&size=20"
+
 # Documents of vehicle 2: upload, list, download (-OJ keeps the server's file name), delete
 curl -H "$AUTH" -F type=INSURANCE -F expiryDate=2027-06-30 -F "file=@insurance.pdf;type=application/pdf" \
   http://localhost:9001/api/vehicles/2/documents
@@ -397,5 +447,6 @@ Set `CORS_ALLOWED_ORIGINS` (comma-separated) for production, e.g. the deployed F
 ## Not yet included
 - User management endpoints (accounts and roles are set in the database), token refresh/revocation
   (see the risk acceptance in [`SECURITY.md`](../SECURITY.md)).
-- Dashboards, fleet-wide expiry lists and maintenance reports (phase 5), editing a document in place, and a way to erase a driver's personal data (see `SECURITY.md`, R8).
+- Maintenance reports beyond the dashboard's 6 months, searching or exporting the activity, editing a document in
+  place, and a way to erase a driver's personal data (see `SECURITY.md`, R8).
 - Adding or renaming companies through the API (a company is added by a database migration; there is no company screen yet).

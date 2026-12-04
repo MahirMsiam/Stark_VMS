@@ -86,7 +86,7 @@ public class AssignmentService {
 		vehicle.assignDriver(driver);
 		assignments.save(VehicleAssignment.open(vehicle, driver, now, by));
 		VehicleResponse saved = flush(vehicle, driver);
-		audit.record("ASSIGN", "vehicle", vehicleId);
+		audit.record("ASSIGN", "vehicle", vehicleId, vehicleId);
 		return saved;
 	}
 
@@ -100,7 +100,7 @@ public class AssignmentService {
 		Driver driver = vehicle.getDriver();
 		vehicle.removeDriver();
 		VehicleResponse saved = flush(vehicle, driver);
-		audit.record("UNASSIGN", "vehicle", vehicleId);
+		audit.record("UNASSIGN", "vehicle", vehicleId, vehicleId);
 		return saved;
 	}
 

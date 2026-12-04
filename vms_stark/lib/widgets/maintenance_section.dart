@@ -17,6 +17,7 @@ class MaintenanceSection extends StatefulWidget {
     required this.maintenance,
     required this.vehicle,
     required this.onSetToMaintenance,
+    this.onChanged,
   });
 
   final MaintenanceRepository maintenance;
@@ -25,6 +26,9 @@ class MaintenanceSection extends StatefulWidget {
   /// Called after a record was added with "Set vehicle to Maintenance" ticked. The page owns the vehicle, so it
   /// makes that change (an ordinary vehicle update).
   final Future<void> Function() onSetToMaintenance;
+
+  /// Called after the dialog closes or a record is deleted (changes are recorded in the vehicle's activity).
+  final VoidCallback? onChanged;
 
   @override
   State<MaintenanceSection> createState() => _MaintenanceSectionState();
@@ -80,6 +84,7 @@ class _MaintenanceSectionState extends State<MaintenanceSection> {
     );
     if (!mounted) return;
     // Reload even after Cancel: a refused save may mean someone else changed the records.
+    widget.onChanged?.call();
     await _go(record == null ? 0 : _history?.records.page ?? 0);
     if (!mounted || setToMaintenance == null) return;
     if (setToMaintenance) {
@@ -105,6 +110,7 @@ class _MaintenanceSectionState extends State<MaintenanceSection> {
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Could not delete the record. ${userMessage(e)}')));
     }
+    widget.onChanged?.call();
     if (mounted) await _go(_history?.records.page ?? 0);
   }
 

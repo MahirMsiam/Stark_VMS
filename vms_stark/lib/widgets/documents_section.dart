@@ -12,11 +12,15 @@ import 'document_dialog.dart';
 
 /// The Documents card of a vehicle's page: every document with its expiry state, upload, download and delete.
 class DocumentsSection extends StatefulWidget {
-  const DocumentsSection({super.key, required this.documents, required this.files, required this.vehicle});
+  const DocumentsSection(
+      {super.key, required this.documents, required this.files, required this.vehicle, this.onChanged});
 
   final DocumentRepository documents;
   final FileAccess files;
   final Vehicle vehicle;
+
+  /// Called after an upload, download or delete (each one is recorded in the vehicle's activity).
+  final VoidCallback? onChanged;
 
   @override
   State<DocumentsSection> createState() => _DocumentsSectionState();
@@ -68,6 +72,7 @@ class _DocumentsSectionState extends State<DocumentsSection> {
         vehicleNumber: widget.vehicle.vehicleNumber);
     if (uploaded != true || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Document uploaded')));
+    widget.onChanged?.call();
     await _load();
   }
 
@@ -77,6 +82,7 @@ class _DocumentsSectionState extends State<DocumentsSection> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       widget.files.save(d.fileName, await widget.documents.download(_vehicleId, d.id));
+      widget.onChanged?.call();
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Could not download the document. ${userMessage(e)}')));
     } finally {
@@ -99,6 +105,7 @@ class _DocumentsSectionState extends State<DocumentsSection> {
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Could not delete the document. ${userMessage(e)}')));
     }
+    widget.onChanged?.call();
     if (mounted) await _load();
   }
 

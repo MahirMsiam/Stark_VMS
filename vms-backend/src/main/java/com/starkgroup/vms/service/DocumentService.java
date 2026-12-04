@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.util.unit.DataSize;
@@ -18,7 +19,6 @@ import com.starkgroup.vms.config.CurrentUser;
 import com.starkgroup.vms.dto.DocumentRequest;
 import com.starkgroup.vms.dto.DocumentResponse;
 import com.starkgroup.vms.entity.DocumentFile;
-import com.starkgroup.vms.entity.DocumentType;
 import com.starkgroup.vms.entity.Vehicle;
 import com.starkgroup.vms.entity.VehicleDocument;
 import com.starkgroup.vms.exception.ConflictException;
@@ -67,9 +67,9 @@ public class DocumentService {
 	@Transactional(readOnly = true)
 	public List<DocumentResponse> list(Long vehicleId) {
 		getVehicle(vehicleId);
-		List<VehicleDocument> all = documents.findByVehicleId(vehicleId);
-		return all.stream().sorted(ORDER).map(d -> {
-			boolean replaced = all.stream().anyMatch(other -> replaces(other, d));
+		Set<Long> replacedIds = Set.copyOf(documents.replacedIds(vehicleId));
+		return documents.findByVehicleId(vehicleId).stream().sorted(ORDER).map(d -> {
+			boolean replaced = replacedIds.contains(d.getId());
 			return DocumentResponse.from(d, replaced || d.getExpiryDate() == null ? null : expiry.statusOf(d.getExpiryDate()),
 					replaced);
 		}).toList();
@@ -88,16 +88,16 @@ public class DocumentService {
 				request.documentNumber(), request.issueDate(), request.expiryDate(), checked.fileName(),
 				checked.contentType(), checked.content().length, Instant.now(clock)));
 		files.save(new DocumentFile(saved.getId(), checked.content()));
-		audit.record("CREATE", "document", saved.getId());
+		audit.record("CREATE", "document", saved.getId(), vehicleId);
 		return DocumentResponse.from(saved,
 				saved.getExpiryDate() == null ? null : expiry.statusOf(saved.getExpiryDate()), false);
 	}
 
-	@Transactional(readOnly = true)
+	// Not read-only: the DOWNLOAD audit event is inserted in this transaction (a read-only one rejects or drops it).
 	public UploadedFile download(Long vehicleId, Long documentId) {
 		VehicleDocument document = getDocument(vehicleId, documentId);
 		DocumentFile file = files.findById(documentId).orElseThrow(() -> notFound(documentId));
-		audit.record("DOWNLOAD", "document", documentId);
+		audit.record("DOWNLOAD", "document", documentId, vehicleId);
 		return new UploadedFile(document.getFileName(), document.getContentType(), file.getContent());
 	}
 
@@ -105,23 +105,10 @@ public class DocumentService {
 		VehicleDocument document = getDocument(vehicleId, documentId);
 		files.deleteFile(documentId);
 		documents.delete(document);
-		audit.record("DELETE", "document", documentId);
+		audit.record("DELETE", "document", documentId, vehicleId);
 	}
 
 	// ---------- helpers ----------
-
-	/**
-	 * A renewal: a later document of the same type (not Other) with a later expiry, or the same expiry uploaded later.
-	 * Documents without an expiry date neither replace nor are replaced.
-	 */
-	private static boolean replaces(VehicleDocument newer, VehicleDocument older) {
-		if (newer == older || older.getType() == DocumentType.OTHER || newer.getType() != older.getType()
-				|| newer.getExpiryDate() == null || older.getExpiryDate() == null) {
-			return false;
-		}
-		int byDate = newer.getExpiryDate().compareTo(older.getExpiryDate());
-		return byDate > 0 || (byDate == 0 && newer.getId() > older.getId());
-	}
 
 	/**
 	 * Checked before writing. shortcut: two uploads at the same moment can each pass and overshoot a limit by one file;

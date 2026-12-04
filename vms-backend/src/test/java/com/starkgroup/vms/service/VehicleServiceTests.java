@@ -36,7 +36,7 @@ class VehicleServiceTests {
 	private final VehicleRepository repository = mock(VehicleRepository.class);
 	private final CompanyRepository companies = mock(CompanyRepository.class);
 	private final VehicleService service = new VehicleService(repository, companies, mock(VehicleAssignmentRepository.class),
-			mock(MaintenanceRepository.class), mock(DocumentRepository.class), new AuditLog());
+			mock(MaintenanceRepository.class), mock(DocumentRepository.class), mock(AuditLog.class));
 
 	/** Every test vehicle uses "Stark Logistics" except where a test says otherwise. */
 	@BeforeEach

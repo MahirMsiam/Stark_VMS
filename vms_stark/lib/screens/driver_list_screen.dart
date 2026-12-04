@@ -111,7 +111,7 @@ class _DriverListScreenState extends State<DriverListScreen> {
   @override
   Widget build(BuildContext context) {
     return AppShell(
-      selectedIndex: 2,
+      selectedIndex: 3,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
