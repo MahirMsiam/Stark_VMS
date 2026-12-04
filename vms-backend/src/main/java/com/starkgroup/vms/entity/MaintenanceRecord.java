@@ -80,6 +80,7 @@ public class MaintenanceRecord {
 	}
 
 	public Long getId() { return id; }
+	public Vehicle getVehicle() { return vehicle; }
 	public LocalDate getServiceDate() { return serviceDate; }
 	public MaintenanceType getType() { return type; }
 	public BigDecimal getCost() { return cost; }

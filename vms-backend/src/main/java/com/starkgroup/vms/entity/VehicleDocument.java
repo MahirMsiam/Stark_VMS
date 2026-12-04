@@ -81,6 +81,7 @@ public class VehicleDocument {
 	}
 
 	public Long getId() { return id; }
+	public Vehicle getVehicle() { return vehicle; }
 	public DocumentType getType() { return type; }
 	public String getDocumentNumber() { return documentNumber; }
 	public LocalDate getIssueDate() { return issueDate; }
